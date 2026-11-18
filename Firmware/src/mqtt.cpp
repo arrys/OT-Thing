@@ -53,6 +53,7 @@ static uint32_t numDisc = 0;
 static WiFiClient espClient;
 static String mqttRxTopic;
 static String mqttRxPayload;
+static bool mqttRxRetain;
 
 void mqttConnectCb(bool sessionPresent) {
     mqtt.onConnect();
@@ -64,22 +65,17 @@ void mqttDisconnectCb(AsyncMqttClientDisconnectReason reason) {
 
 static void mqttMessageReceived(char* topic, char* payload, AsyncMqttClientMessageProperties properties, size_t len, size_t index, size_t total) {
     // AsyncMqttClient may deliver one MQTT message in multiple chunks.
-    if (index == 0) {
+    if ( (mqttRxTopic != String(topic)) || (index == 0) ) {
         mqttRxTopic = String(topic);
         mqttRxPayload = "";
         mqttRxPayload.reserve(total);
-    }
-
-    if (mqttRxTopic != String(topic)) {
-        mqttRxTopic = String(topic);
-        mqttRxPayload = "";
-        mqttRxPayload.reserve(total);
+        mqttRxRetain = properties.retain;
     }
 
     mqttRxPayload.concat(payload, len);
 
     if ((index + len) >= total) {
-        mqtt.onMessage(topic, mqttRxPayload);
+        mqtt.onMessage(topic, mqttRxPayload, mqttRxRetain);
         mqttRxTopic = "";
         mqttRxPayload = "";
     }
@@ -89,7 +85,8 @@ Mqtt::Mqtt():
         lastConTry(0),
         lastStatus(0),
         configSet(false),
-        conFlag(false) {
+        conFlag(false),
+        lastSentStatus(0) {
     cli.onConnect(mqttConnectCb);
     cli.onDisconnect(mqttDisconnectCb);
     cli.onMessage(mqttMessageReceived);
@@ -156,19 +153,30 @@ void Mqtt::loop() {
     if (!cli.connected() && ((millis() - lastConTry) > 10000) && WiFi.isConnected() && configSet) {
         lastConTry = millis();
         haDisc.defaultStateTopic = baseTopic + F("/state");
-        cli.setWill(statusTopic.c_str(), 0, true, "offline");
+        cli.setWill(statusTopic.c_str(), 1, true, "0");
+        lastSentStatus = 0;
         cli.connect();        
     }
 
     if (cli.connected()) {
         if (!discFlag) {
             discFlag = true;
-            cli.publish(statusTopic.c_str(), 0, true, PSTR("online"));
             discFlag &= otcontrol.sendDiscovery();
+            discFlag &= devstatus.sendDiscovery();
             discFlag &= OneWireNode::sendDiscoveryAll();
             discFlag &= BLESensor::sendDiscoveryAll();
             for (int i=0; i<sizeof(auxInput) / sizeof(auxInput[0]); i++)
                 discFlag &= auxInput[i].sendDiscovery();
+        }
+
+        int newStatus = 1 << 0;
+        if (otcontrol.masterConnected())
+            newStatus |= 1 << 1;
+        if (otcontrol.slaveConnected())
+            newStatus |= 1 << 2;
+        if (newStatus != lastSentStatus) {
+            if (cli.publish(statusTopic.c_str(), 1, true, String(newStatus).c_str()) > 0)
+                lastSentStatus = newStatus;
         }
 
         if ((millis() - lastStatus) > 5000) {
@@ -194,11 +202,11 @@ bool Mqtt::publish(String topic, JsonDocument &payload, const bool retain) {
     String ps;
     if (!payload.isNull())
         serializeJson(payload, ps);
-    cli.publish(topic.c_str(), 0, retain, ps.c_str());
-    return true;
+
+    return (cli.publish(topic.c_str(), 0, retain, ps.c_str()) > 0);
 }
 
-void Mqtt::onMessage(const char *topic, String &payload) {
+void Mqtt::onMessage(const char *topic, String &payload, const bool retained) {
     String topicStr = topic;
     topicStr.remove(0, baseTopic.length() + 1);
     topicStr.remove(topicStr.length() - 4, 4); // remove "/set" from end of topic
@@ -209,13 +217,13 @@ void Mqtt::onMessage(const char *topic, String &payload) {
     log += payload;
     portal.textAll(log);
 
-    if (setValue(topicStr, payload)) {
+    if (setValue(topicStr, payload, false, retained)) {
         if ((millis() - lastStatus) < 4500)
             lastStatus = millis() - 4500;
     }
 }
 
-bool Mqtt::setValue(const String &key, const String &value, const bool viaHttp) {
+bool Mqtt::setValue(const String &key, const String &value, const bool viaHttp, const bool retained) {
     enum MqttTopic etop = TOPIC_UNKNOWN;
     for (int i=0; i<sizeof(topicList) / sizeof(topicList[0]); i++)
         if (key.compareTo(FPSTR(topicList[i].str)) == 0) {
@@ -243,6 +251,8 @@ bool Mqtt::setValue(const String &key, const String &value, const bool viaHttp) 
     case TOPIC_DHWSETTEMP: {
         double d = value.toFloat();
         otcontrol.dhwControl.setSetpoint(d, lastSrc);
+        if (retained)
+            otcontrol.dhwControl.resetScheduler();
         break;
     }   
 
@@ -290,6 +300,8 @@ bool Mqtt::setValue(const String &key, const String &value, const bool viaHttp) 
         const uint8_t ch = (uint8_t) (etop - TOPIC_ROOMSETPOINT1);
         double d = value.toFloat();
         roomSetPoint[ch].set(d, Sensor::SOURCE_MQTT, lastSrc);
+        if (retained)
+            otcontrol.resetScheduler(ch);
         otcontrol.forceFlowCalc(ch);
         break;
     }
@@ -406,82 +418,103 @@ String Mqtt::getTopicString(const MqttTopic topic) {
 }
 
 String Mqtt::getValuePath(const ValueTemplateType vt, PGM_P field, const uint8_t ch, const uint8_t ommit) {
-    String result = F("{% set tmp=(((value_json");
+    String result;
     String ftmp = FPSTR(field);
+    bool isDataResultType = false;
 
     switch (vt) {
+    case VALTMPL_NONE:
+        return "";
+
     case VALTMPL_ROOT:
-        result += F(")");
+        result = F("value_json");
         break;
         
     case VALTMPL_SLAVE:
-        result += F(".get('slave') or {})");
+        result = F("(value_json.get('slave') or {})");
         break;
 
-    case VALTMPL_MASTER: {
-        result += F(".get('master') or {})");
-
-        const int pidx = ftmp.indexOf('.');
-        if (pidx > -1)
-            ftmp = ftmp.substring(0, pidx) + F(".data") + ftmp.substring(pidx);
-        else
-            ftmp += F(".data");
+    case VALTMPL_MASTER:
+        result = F("(value_json.get('master') or {})");
+        isDataResultType = true;
         break;
-    }
 
-    case VALTMPL_ROOMUNIT: {
-        result += F(".get('roomunit') or {})");
-
-        const int pidx = ftmp.indexOf('.');
-        if (pidx > -1)
-            ftmp = ftmp.substring(0, pidx) + F(".data") + ftmp.substring(pidx);
-        else
-            ftmp += F(".data");
+    case VALTMPL_MASTER_ROOT:
+        result = F("(value_json.get('master') or {})");
         break;
-    }
+
+    case VALTMPL_ROOMUNIT:
+        result = F("(value_json.get('roomunit') or {})");
+        isDataResultType = true;
+        break;
+
+    case VALTMPL_ROOMUNIT_ROOT:
+        result = F("(value_json.get('roomunit') or {})");
+        break;
 
     case VALTMPL_HEATING_CIRCUIT:
-        result += F(".get('heatercircuit') or [])[#]");
+        result = F("(value_json.get('heatercircuit', [])[#] if (value_json.get('heatercircuit', []) | length > #) else {})");
         break;
 
     case VALTMPL_DHW:
-        result += F(".get('dhw') or {})");
+        result = F("(value_json.get('dhw') or {})");
         break;
 
     case VALTMPL_FLAMESTATS:
-        result += F(".get('slave') or {}).get('flameStats') or {}");
+        result = F("((value_json.get('slave') or {}).get('flameStats') or {})");
         break;
 
     case VALTMPL_COOLING:
-        result += F(".get('cooling') or {})");
+        result = F("(value_json.get('cooling') or {})");
         break;
 
     case VALTMPL_VENT:
-        result += F(".get('vent') or {})");
+        result = F("(value_json.get('vent') or {})");
         break;
     }
 
-    int numbrak = 2;
+    bool hasDot = (ftmp.indexOf('.') > -1);
 
+    // Pfad-Punkte abarbeiten (Zwischenschritte immer mit or {} absichern)
     while (true) {
         auto pidx = ftmp.indexOf('.');
-
         if (pidx > -1) {
+            String subField = ftmp.substring(0, pidx);
+            result = String(F("(")) + result;
             result += F(".get('");
-            result += ftmp.substring(0, pidx);
+            result += subField;
             result += F("') or {})");
+
+            if (isDataResultType) {
+                result = String(F("(")) + result;
+                result += F(".get('data') or {})");
+                isDataResultType = false;
+            }
+
             ftmp.remove(0, pidx + 1);
-            numbrak--;
         }
         else
             break;
     }
-    for (int i=0; i<numbrak; i++)
-        result += ')';
 
-    result += F(".get('");
-    result += ftmp;
-    result += F("') %}");
+    // Das finale Feld holen (Hier KEIN or {} am Ende, damit bei Fehlen None statt {} kommt!)
+    if (isDataResultType && !hasDot) {
+        result = String(F("(")) + result;
+        result += F(".get('");
+        result += ftmp;
+        result += F("') or {}).get('data')");
+    } else {
+        result = String(F("(")) + result;
+        result += F(".get('");
+        result += ftmp;
+        result += F("'))");
+
+        if (isDataResultType) {
+            result += F(".get('data')");
+        }
+    }
+
+    result = String(F("{% set tmp = ")) + result + F(" %}");
 
     if (ch == ommit)
         result.replace("#", "");
@@ -493,12 +526,16 @@ String Mqtt::getValuePath(const ValueTemplateType vt, PGM_P field, const uint8_t
 
 String Mqtt::getValueTemplate(const ValueTemplateType vt, PGM_P field, const uint8_t ch, const uint8_t ommit) {
     String result = getValuePath(vt, field, ch, ommit);
-    result += F("{{ tmp | default(none) }}");
+    result += F("{{ tmp if tmp is not none else '' }}");
     return result;
 }
 
 String Mqtt::getValueTemplateBool(const ValueTemplateType vt, PGM_P field, const uint8_t ch, const uint8_t ommit) {
     String result = getValuePath(vt, field, ch, ommit);
-    result += F("{{ none if tmp is none else 'ON' if tmp else 'OFF' }}");
+    result += F("{{ none if (tmp is not defined or tmp is none) else ('ON' if tmp else 'OFF') }}");
     return result;
+}
+
+String &Mqtt::getStatusTopic() {
+    return statusTopic;
 }

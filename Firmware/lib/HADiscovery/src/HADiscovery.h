@@ -1,38 +1,39 @@
 #pragma once
 #include <ArduinoJson.h>
 
-extern PGM_P HA_DEVICE_CLASS_RUNNING PROGMEM;
-extern PGM_P HA_DEVICE_CLASS_PROBLEM PROGMEM;
-extern PGM_P HA_DEVICE_CLASS_HEAT PROGMEM;
-extern PGM_P HA_DEVICE_CLASS_OPENING PROGMEM;
-extern PGM_P HA_DEVICE_CLASS_TEMPERATURE PROGMEM;
-extern PGM_P HA_DEVICE_CLASS_CARBON_DIOXIDE PROGMEM;
-extern PGM_P HA_DEVICE_CLASS_HUMIDITY PROGMEM;
-extern PGM_P HA_DEVICE_CLASS_VOLUME_FLOW_RATE PROGMEM;
-extern PGM_P HA_DEVICE_CLASS_CURRENT PROGMEM;
-extern PGM_P HA_DEVICE_CLASS_DURATION PROGMEM;
+inline constexpr PGM_P HA_DEVICE_CLASS_RUNNING PROGMEM = "running";
+inline constexpr PGM_P HA_DEVICE_CLASS_PROBLEM PROGMEM = "problem";
+inline constexpr PGM_P HA_DEVICE_CLASS_HEAT PROGMEM = "heat";
+inline constexpr PGM_P HA_DEVICE_CLASS_OPENING PROGMEM = "opening";
+inline constexpr PGM_P HA_DEVICE_CLASS_TEMPERATURE PROGMEM = "temperature";
+inline constexpr PGM_P HA_DEVICE_CLASS_CARBON_DIOXIDE PROGMEM = "carbon_dioxide";
+inline constexpr PGM_P HA_DEVICE_CLASS_HUMIDITY PROGMEM = "humidity";
+inline constexpr PGM_P HA_DEVICE_CLASS_VOLUME_FLOW_RATE PROGMEM = "volume_flow_rate";
+inline constexpr PGM_P HA_DEVICE_CLASS_CURRENT PROGMEM = "current";
+inline constexpr PGM_P HA_DEVICE_CLASS_DURATION PROGMEM = "duration";
+inline constexpr PGM_P HA_DEVICE_CLASS_CONNECTIVITY PROGMEM = "connectivity";
 
-extern PGM_P HA_UNIT_PPM PROGMEM;
-extern PGM_P HA_UNIT_RPM PROGMEM;
-extern PGM_P HA_UNIT_HZ PROGMEM;
-extern PGM_P HA_UNIT_PERCENT PROGMEM;
-extern PGM_P HA_UNIT_CELSIUS PROGMEM;
-extern PGM_P HA_UNIT_KELVIN PROGMEM;
-extern PGM_P HA_UNIT_L_MIN PROGMEM;
-extern PGM_P HA_UNIT_MIN PROGMEM;
+inline constexpr PGM_P HA_UNIT_PPM PROGMEM = "ppm";
+inline constexpr PGM_P HA_UNIT_RPM PROGMEM = "rpm";
+inline constexpr PGM_P HA_UNIT_HZ PROGMEM = "Hz";
+inline constexpr PGM_P HA_UNIT_PERCENT PROGMEM = "%";
+inline constexpr PGM_P HA_UNIT_CELSIUS PROGMEM = "°C";
+inline constexpr PGM_P HA_UNIT_KELVIN PROGMEM = "K";
+inline constexpr PGM_P HA_UNIT_L_MIN PROGMEM = "L/min";
+inline constexpr PGM_P HA_UNIT_MIN PROGMEM = "min";
 
-extern PGM_P HA_ENTITY_CATEGORY_CONFIG PROGMEM;
-extern PGM_P HA_ENTITY_CATEGORY_DIAGNOSTIC PROGMEM;
+inline constexpr PGM_P HA_ENTITY_CATEGORY_CONFIG PROGMEM = "config";
+inline constexpr PGM_P HA_ENTITY_CATEGORY_DIAGNOSTIC PROGMEM = "diagnostic";
 
-extern PGM_P HA_CLIMATE_MODE_OFF PROGMEM;
-extern PGM_P HA_CLIMATE_MODE_HEAT PROGMEM;
-extern PGM_P HA_CLIMATE_MODE_AUTO PROGMEM;
-extern PGM_P HA_CLIMATE_MODE_COOL PROGMEM;
+inline constexpr PGM_P HA_CLIMATE_MODE_OFF PROGMEM = "off";
+inline constexpr PGM_P HA_CLIMATE_MODE_HEAT PROGMEM = "heat";
+inline constexpr PGM_P HA_CLIMATE_MODE_AUTO PROGMEM = "auto";
+inline constexpr PGM_P HA_CLIMATE_MODE_COOL PROGMEM = "cool";
 
-extern PGM_P HA_ACTION_OFF PROGMEM;
-extern PGM_P HA_ACTION_HEATING PROGMEM;
-extern PGM_P HA_ACTION_COOLING PROGMEM;
-extern PGM_P HA_ACTION_IDLE PROGMEM;
+inline constexpr PGM_P HA_ACTION_OFF PROGMEM = "off";
+inline constexpr PGM_P HA_ACTION_HEATING PROGMEM = "heating";
+inline constexpr PGM_P HA_ACTION_COOLING PROGMEM = "cooling";
+inline constexpr PGM_P HA_ACTION_IDLE PROGMEM = "idle";
 
 
 class HADiscovery {
@@ -86,13 +87,14 @@ public:
     void setEntityCategory(PGM_P cat);
     void setActionTopic(const String topic);
     void setActionTemplate(const String templ);
+    void setAvailability(const String &topic, const String &templ);
 
     void createTempSensor(String name, String id);
     void createPowerFactorSensor(String name, String id);
     void createPressureSensor(String name, String id);
     void createHourDuration(String name, String id);
     void createSensor(String name, String id);
-    void createBinarySensor(String name, String id, String deviceClass);
+    void createBinarySensor(String name, String id, String deviceClass = "");
     void createNumber(String name, String id, String cmdTopic);
     void createClima(String name, String id, String tmpCmdTopic);
     void createSwitch(String name, String id, String cmdTopic);

@@ -414,6 +414,14 @@
             color: #ffd072;
         }
 
+        .statusvalue.pi-error-in-deadband {
+            color: #7de2a8;
+        }
+
+        .statusvalue.pi-error-outside-deadband {
+            color: #ff8f7f;
+        }
+
         .hero-metrics {
             display: flex;
             flex-wrap: wrap;
@@ -851,6 +859,12 @@
             gap: 5px;
         }
 
+        .cooling-support-item { grid-column: 1 / -1; }
+        .cooling-support { color: #a9b0bc; font-size: 0.8rem; }
+        .cooling-support::before { content: "●"; margin-right: 0.4em; }
+        .cooling-support[data-state="available"] { color: #65d68a; }
+        .cooling-support[data-state="unavailable"] { color: #efb85b; }
+
         .state-label {
             font-size: 0.66em;
             letter-spacing: 0.08em;
@@ -948,6 +962,33 @@
         body[data-focus="curve"] #setup,
         body[data-focus="curve"] #log {
             opacity: 0.96;
+        }
+
+        body[data-view="curve"] #mainwrapper > :not(#heatingcurve),
+        body[data-view="curve"] #heatingcurve > :not(.curve-display-group):not(#curveConnectionHint):not(#curveChannelHint),
+        body[data-view="curve"] .curve-display-group > :not(.curve),
+        body[data-view="curve"] .curve-pin-control,
+        body[data-view="curve"] .curve-info-control {
+            display: none;
+        }
+
+        body[data-view="curve"] .curve-display-group {
+            margin: 0;
+            padding: 0;
+            border: 0;
+            background: none;
+            box-shadow: none;
+        }
+
+        body[data-view="curve"] #heatingcurve .curve {
+            margin: 0;
+        }
+
+        body[data-view="curve"] #curveConnectionHint,
+        body[data-view="curve"] #curveChannelHint {
+            margin-top: var(--space-2);
+            color: var(--warn);
+            text-align: center;
         }
 
         .statusvalue.bool-ok::after {
@@ -1063,12 +1104,108 @@
         }
 
         div.curve {
+            position: relative;
             text-align: center;
             background-color: #0f1218;
             border-radius: 10px;
             border: 1px solid rgba(216, 162, 76, 0.25);
             padding: 7px;
             margin-bottom: 0.65em;
+        }
+
+        div.curve.is-pinned {
+            position: fixed;
+            z-index: 30;
+            margin: 0;
+            border-color: rgba(216, 162, 76, 0.6);
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+        }
+
+        .curve-pin-control {
+            position: absolute;
+            z-index: 1;
+            top: 9px;
+            left: 78px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 3px 6px;
+            border: 1px solid rgba(216, 162, 76, 0.4);
+            border-radius: 6px;
+            background: rgba(15, 18, 24, 0.88);
+        }
+
+        .curve-pin-control > span {
+            color: var(--accent-soft);
+            font-size: 0.68em;
+            font-weight: bold;
+            text-transform: uppercase;
+        }
+
+        .curve-info-trigger {
+            padding: 0;
+            border: 0;
+            background: none;
+            font-size: 1em;
+            line-height: 1;
+            min-height: 0;
+            height: 22px;
+        }
+
+        .curve-info-control {
+            position: absolute;
+            z-index: 2;
+            top: 9px;
+            left: 42px;
+            display: flex;
+            align-items: center;
+            padding: 3px 6px;
+            border: 1px solid rgba(216, 162, 76, 0.4);
+            border-radius: 6px;
+            background: rgba(15, 18, 24, 0.88);
+        }
+
+        .curve-info-control > .infobox {
+            right: auto;
+            width: min(360px, calc(100vw - 90px));
+            box-sizing: border-box;
+            text-align: left;
+        }
+
+        .curve-legend {
+            list-style: none;
+            margin: 0;
+            padding: 0;
+        }
+
+        .curve-legend li {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin: 5px 0;
+        }
+
+        .curve-legend svg {
+            width: 24px;
+            height: 16px;
+            flex-shrink: 0;
+        }
+
+        .curve-pin-control .switch {
+            width: 40px;
+            height: 22px;
+            margin: 0;
+        }
+
+        .curve-pin-control .slider:before {
+            width: 14px;
+            height: 14px;
+            left: 3px;
+            bottom: 3px;
+        }
+
+        .curve-pin-control input:checked + .slider:before {
+            transform: translateX(18px);
         }
 
         canvas {
@@ -1839,6 +1976,27 @@
                 display: none;
             }
 
+            #markerGroup .marker-table thead {
+                display: block;
+            }
+
+            #markerGroup .marker-table thead tr {
+                display: grid;
+                grid-template-columns: minmax(84px, 1.5fr) 58px 58px 58px 36px;
+                column-gap: 2px;
+                padding: 0 6px;
+            }
+
+            #markerGroup .marker-table thead th {
+                position: static;
+                width: auto;
+                padding: 4px;
+                font-size: 0.72em;
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
+
             .data-table tr {
                 border: 1px solid rgba(216, 162, 76, 0.24);
                 border-radius: 8px;
@@ -2006,6 +2164,10 @@
 </head>
 
 <body>
+    <script>
+        if (new URLSearchParams(location.search).has("curve"))
+            document.body.dataset.view = "curve";
+    </script>
     <svg class="icon-definitions" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
         <symbol id="ui-icon-power" viewBox="0 0 24 24"><path d="M12 3v9M6.3 5.7a9 9 0 1 0 11.4 0"/></symbol>
         <symbol id="ui-icon-on" viewBox="0 0 24 24"><path d="M12 4v16"/></symbol>
@@ -2049,6 +2211,14 @@
                 <div class="metric-card metric-state-card">
                     <h5 aria-label="Status"></h5>
                     <div class="state-grid">
+                        <div class="state-item" id="stateOtMasterItem" hidden>
+                            <span class="state-label">OT master</span>
+                            <span class="state-icon is-unknown" id="stateOtMaster" title="unknown" aria-label="OpenTherm master connection status"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-unknown"></use></svg></span>
+                        </div>
+                        <div class="state-item" id="stateOtSlaveItem" hidden>
+                            <span class="state-label">OT slave</span>
+                            <span class="state-icon is-unknown" id="stateOtSlave" title="unknown" aria-label="OpenTherm slave connection status"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-unknown"></use></svg></span>
+                        </div>
                         <div class="state-item app-heat">
                             <span class="state-label">Flame</span>
                             <span class="state-icon is-unknown" id="stateFlame" title="unknown" aria-label="Flame status"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-unknown"></use></svg></span>
@@ -2092,6 +2262,10 @@
                         <div class="state-item app-vent">
                             <span class="state-label">Fault</span>
                             <span class="state-icon is-unknown" id="stateVentFault" title="unknown" aria-label="Ventilation fault status"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-icon-unknown"></use></svg></span>
+                        </div>
+                        <div class="state-item app-heat cooling-support-item">
+                            <span class="state-label">Cooling support</span>
+                            <span id="coolingSupportIndicator" class="cooling-support" data-state="unknown" role="status">Unknown</span>
                         </div>
                         <div class="state-item app-heat">
                             <span class="state-label">Service</span>
@@ -2525,8 +2699,16 @@
                         <span class="statusvalue" field="slave.flameStats.currentOnTime" unit="min" title="Current uninterrupted burner runtime"></span>
                     </div>
                     <div class="statusfield">
+                        <h5>current flamepausetime</h5>
+                        <span class="statusvalue" field="slave.flameStats.currentOffTime" unit="min"></span>
+                    </div>
+                    <div class="statusfield">
                         <h5>last flametime</h5>
                         <span class="statusvalue" field="slave.flameStats.lastOnTime" unit="min" title="Duration of the previous burner run"></span>
+                    </div>
+                    <div class="statusfield">
+                        <h5>last flamepausetime</h5>
+                        <span class="statusvalue" field="slave.flameStats.lastOffTime" unit="min"></span>
                     </div>
                     <div class="statusfield">
                         <h5>&Oslash; flametime (10 cycles)</h5>
@@ -2796,12 +2978,12 @@
                         <span class="statusvalue" field="master.room_t.data" unit="&deg;C" title="Room temperature transmitted to the appliance"></span>
                     </div>
                     <div class="statusfield">
-                        <h5>Room set temperature</h5>
-                        <span class="statusvalue" field="master.room_set_t.data" unit="&deg;C" title="Room setpoint commanded to the appliance"></span>
-                    </div>
-                    <div class="statusfield">
                         <h5>Room temperature 2</h5>
                         <span class="statusvalue" field="master.room_t2.data" unit="&deg;C" title="CH2 room temperature transmitted to the appliance"></span>
+                    </div>
+                    <div class="statusfield">
+                        <h5>Room set temperature</h5>
+                        <span class="statusvalue" field="master.room_set_t.data" unit="&deg;C" title="Room setpoint commanded to the appliance"></span>
                     </div>
                     <div class="statusfield">
                         <h5>Room set temperature 2</h5>
@@ -2858,32 +3040,6 @@
                 <h3>Roomunit</h3>
                 <div class="flexline">
                     <div class="statusfield">
-                        <h5>CH set temperature</h5>
-                        <span class="statusvalue" field="roomunit.ch_set_t.data" unit="&deg;C" title="Flow setpoint requested by the room unit"></span>
-                    </div>
-                    <div class="statusfield">
-                        <h5>Room temperature</h5>
-                        <span class="statusvalue" field="roomunit.room_t.data" unit="&deg;C" title="Room temperature measured by the room unit"></span>
-                    </div>
-                    <div class="statusfield">
-                        <h5>Room set temperature</h5>
-                        <span class="statusvalue" field="roomunit.room_set_t.data" unit="&deg;C" title="Room setpoint requested by the room unit"></span>
-                    </div>
-                    <div class="statusfield">
-                        <h5>DHW set temperature</h5>
-                        <span class="statusvalue" field="roomunit.dhw_set_t.data" unit="&deg;C" title="DHW setpoint requested by the room unit"></span>
-                    </div>
-                    <div class="statusfield">
-                        <h5>Outside temperature</h5>
-                        <span class="statusvalue" field="roomunit.outside_t.data" unit="&deg;C" title="Outside temperature supplied by the room unit"></span>
-                    </div>
-                    <div class="statusfield">
-                        <h5>max. CH setpoint</h5>
-                        <span class="statusvalue" field="roomunit.max_set_t.data" unit="&deg;C" title="Maximum flow setpoint advertised to the room unit"></span>
-                    </div>
-                </div>
-                <div class="flexline">
-                    <div class="statusfield">
                         <h5>Heater circuit enabled</h5>
                         <span class="statusvalue" field="roomunit.status.data.ch_enable" title="CH enable bit received from the room unit"></span>
                     </div>
@@ -2906,9 +3062,47 @@
                 </div>
                 <div class="flexline">
                     <div class="statusfield">
-                        <h5>Max. rel. modulation</h5>
-                        <span class="statusvalue" field="roomunit.max_rel_mod.data" unit="%" title="Maximum modulation advertised to the room unit"></span>
+                        <h5>Flow setpoint</h5>
+                        <span class="statusvalue" altroomunit field="roomunit.ch_set_t.data" unit="&deg;C" title="Flow setpoint requested by the room unit"></span>
                     </div>
+                    <div class="statusfield">
+                        <h5>Flow setpoint 2</h5>
+                        <span class="statusvalue" field="roomunit.ch_set_t2.data" unit="&deg;C"></span>
+                    </div>
+                    <div class="statusfield">
+                        <h5>Cooling</h5>
+                        <span class="statusvalue" field="master.cooling_ctrl.data" unit="%" title="Cooling control signal sent to the appliance, as a percentage"></span>
+                    </div>
+                    <div class="statusfield">
+                        <h5>Room temperature</h5>
+                        <span class="statusvalue" field="roomunit.room_t.data" unit="&deg;C" title="Room temperature measured by the room unit"></span>
+                    </div>
+                    <div class="statusfield">
+                        <h5>Room temperature 2</h5>
+                        <span class="statusvalue" field="roomunit.room_t2.data" unit="&deg;C"></span>
+                    </div>
+                    <div class="statusfield">
+                        <h5>Room set temperature</h5>
+                        <span class="statusvalue" field="roomunit.room_set_t.data" unit="&deg;C" title="Room setpoint requested by the room unit"></span>
+                    </div>
+                    <div class="statusfield">
+                        <h5>Room set temperature 2</h5>
+                        <span class="statusvalue" field="roomunit.room_set_t2.data" unit="&deg;C"></span>
+                    </div>
+                    <div class="statusfield">
+                        <h5>DHW set temperature</h5>
+                        <span class="statusvalue" field="roomunit.dhw_set_t.data" unit="&deg;C" title="DHW setpoint requested by the room unit"></span>
+                    </div>
+                    <div class="statusfield">
+                        <h5>Outside temperature</h5>
+                        <span class="statusvalue" field="roomunit.outside_t.data" unit="&deg;C" title="Outside temperature supplied by the room unit"></span>
+                    </div>
+                    <div class="statusfield">
+                        <h5>max. CH setpoint</h5>
+                        <span class="statusvalue" field="roomunit.max_set_t.data" unit="&deg;C" title="Maximum flow setpoint advertised to the room unit"></span>
+                    </div>
+                </div>
+                <div class="flexline">
                     <div class="statusfield">
                         <h5>Product version</h5>
                         <span class="statusvalue" field="roomunit.master_prod_version.data" title="Room unit product version and type"></span>
@@ -2916,6 +3110,14 @@
                     <div class="statusfield">
                         <h5>OT version</h5>
                         <span class="statusvalue" field="roomunit.master_ot_version.data" title="OpenTherm protocol version implemented in the room unit"></span>
+                    </div>
+                    <div class="statusfield">
+                        <h5>Max. rel. modulation</h5>
+                        <span class="statusvalue" field="roomunit.max_rel_mod.data" unit="%" title="Maximum modulation advertised to the room unit"></span>
+                    </div>
+                    <div class="statusfield">
+                        <h5>Cooling</h5>
+                        <span class="statusvalue" field="roomunit.cooling_ctrl.data" unit="%"></span>
                     </div>
                     <div class="statusfield">
                         <h5>Member ID</h5>
@@ -3150,15 +3352,15 @@
 
                 <h4>Room compensation (PI controller)</h4>
                 <div class="param">
-                    <h5>enable</h5>
+                    <h5>enable (default)</h5>
                     <div>
                         <label class="switch">
-                            <input class="curveparam" type="checkbox" hideele="roomcompparams" field="heating.$.roomComp.enabled" / title="Enable PI room compensation for this circuit">
+                            <input class="curveparam" type="checkbox" field="heating.$.roomComp.enabled"  title="Enable PI room compensation for this circuit"/>
                             <span class="slider"></span>
                         </label>
                     </div>
                 </div>
-                <div id="roomcompparams" class="flexline">
+                <div class="flexline">
                     <div class="param range" field="heating.$.roomComp.p" title="Proportional gain of the PI room compensation">
                         <h5>P gain</h5>
                         <div class="flexline">
@@ -3305,14 +3507,14 @@
                                     <span class="value"></span>
                                     <span class="unit">K</span>
                                 </div>
-                                <input type="range" class="curveparam" min="-5" max="5" step="0.5" title="DHW setpoint applied while this schedule block is active">
+                                <input type="range" class="curveparam" min="-10" max="5" step="0.5">
                             </div>
                         </div>
                     </div>
                 </div>
             </div>
 
-            <div class="group">
+            <div class="group curve-display-group">
                 <h3>Heating curve</h3>
                 <div class="flexline">
                     <!-- Added curve mode switch to toggle between linear and multipoint curve. -->
@@ -3406,6 +3608,28 @@
 
                 <div class="curve">
                     <canvas id="canvas"></canvas>
+                    <div class="curve-info-control">
+                        <button class="curve-info-trigger" type="button" aria-label="Heating curve legend" aria-describedby="curveLegend"></button>
+                        <div class="infobox" id="curveLegend">
+                            <ul class="curve-legend">
+                                <li><svg viewBox="0 0 24 16" aria-hidden="true"><path d="M2 8H22" stroke="#F00" stroke-width="3"/></svg>Heating curve</li>
+                                <li><svg viewBox="0 0 24 16" aria-hidden="true"><path d="M2 8H22" stroke="#0F0" stroke-width="3"/></svg>Heating curve with room compensation</li>
+                                <li><svg viewBox="0 0 24 16" aria-hidden="true"><path d="M2 8H22" stroke="#58F" stroke-width="3"/></svg>Return limit curve</li>
+                                <li><svg viewBox="0 0 24 16" aria-hidden="true"><path d="M8 3L16 8L8 13Z" stroke="#FA0" fill="#FA0" stroke-width="2"/></svg>Current flow temperature</li>
+                                <li><svg viewBox="0 0 24 16" aria-hidden="true"><path d="M8 3L16 8L8 13Z" stroke="#58F" fill="#58F" stroke-width="2"/></svg>Current return temperature</li>
+                                <li><svg viewBox="0 0 24 16" aria-hidden="true"><path d="M7 12L12 4L17 12Z" stroke="#58F" fill="#58F" stroke-width="2"/></svg>Current outside temperature</li>
+                                <li><svg viewBox="0 0 24 16" aria-hidden="true"><path d="M7 12L12 4L17 12Z" stroke="#58F" fill="none" stroke-width="2"/></svg>Average outside temperature (24 h)</li>
+                                <li><svg viewBox="0 0 24 16" aria-hidden="true"><path d="M7 4L12 12L17 4Z" stroke="#58F" fill="#F00" stroke-width="2"/></svg>Outside cutoff temperature</li>
+                            </ul>
+                        </div>
+                    </div>
+                    <div class="curve-pin-control">
+                        <span>pin</span>
+                        <label class="switch">
+                            <input id="curvePinToggle" type="checkbox" aria-label="Pin heating curve on screen">
+                            <span class="slider"></span>
+                        </label>
+                    </div>
                 </div>
                 <div class="curve-hint curve-only" hidden>Drag points to tune the multipoint curve.</div>
 
@@ -3413,6 +3637,10 @@
                     <div class="statusfield nohide">
                         <h5>Outside temperature</h5>
                         <span class="statusvalue" field="outsideTemp.current" unit="°C" title="Outside temperature currently in use"></span>
+                    </div>
+                    <div class="statusfield">
+                        <h5>&Oslash; Outside temperature (24 h)</h5>
+                        <span class="statusvalue" field="outsideTemp.avg" unit="°C"></span>
                     </div>
                     <div class="statusfield nohide">
                         <h5>Room setpoint</h5>
@@ -3422,6 +3650,18 @@
                         <h5>Room temperature</h5>
                         <span class="statusvalue" field="heatercircuit.$.roomtemp" unit="&deg;C" title="Room temperature measured for this circuit"></span>
                     </div>
+                    <div class="statusfield">
+                        <h5>room comp. error</h5>
+                        <span class="statusvalue" field="heatercircuit.$.piError" unit="K"></span>
+                    </div>
+                    <div class="statusfield">
+                        <h5>room comp. integrator</h5>
+                        <span class="statusvalue" field="heatercircuit.$.roomcompInteg" unit="K" title="Accumulated integral term of the PI room compensation for this circuit"></span>
+                    </div>
+                    <div class="statusfield nohide">
+                        <h5>Flow setpoint</h5>
+                        <span class="statusvalue" field="heatercircuit.$.flowsetpoint" unit="&deg;C" title="Flow setpoint sent to this circuit, after the heating curve and room compensation"></span>
+                    </div>
                     <div class="statusfield" data-current-channel="0">
                         <h5>Flow temperature</h5>
                         <span class="statusvalue" field="slave.flow_t" unit="&deg;C" title="Central heating flow temperature measured by the appliance"></span>
@@ -3430,17 +3670,9 @@
                         <h5>Flow temperature</h5>
                         <span class="statusvalue" field="slave.flow_t2" unit="&deg;C" title="CH2 flow temperature, only reported when the appliance has a second circuit"></span>
                     </div>
-                    <div class="statusfield nohide">
-                        <h5>Flow setpoint</h5>
-                        <span class="statusvalue" field="heatercircuit.$.flowsetpoint" unit="&deg;C" title="Flow setpoint sent to this circuit, after the heating curve and room compensation"></span>
-                    </div>
                     <div class="statusfield">
                         <h5>Return temperature</h5>
                         <span class="statusvalue" field="heatercircuit.$.returnTemp" unit="&deg;C" title="Return temperature for this circuit"></span>
-                    </div>
-                    <div class="statusfield">
-                        <h5>room comp. integrator</h5>
-                        <span class="statusvalue" field="heatercircuit.$.roomcompInteg" unit="K" title="Accumulated integral term of the PI room compensation for this circuit"></span>
                     </div>
                     <div class="statusfield">
                         <h5>ret. limit reduction</h5>
@@ -3487,6 +3719,8 @@
                 </div>
             </div>
 
+            <div id="curveConnectionHint" role="status" hidden>No connection to device...</div>
+            <div id="curveChannelHint" role="status" hidden></div>
             <div class="group" id="scheduleGroup">
                 <h3>Time program</h3>
                 <div class="flexline">
@@ -3630,16 +3864,15 @@
                     <div class="param">
                         <h5>Mode</h5>
                         <select id="otModeSelect" field="otMode" intval title="OpenTherm role: master, slave, repeater or bypass">
-                            <option value="0">Bypass</option>
                             <option value="1">Master</option>
                             <option value="2">Repeater</option>
-                            <option value="4">Test</option>
+                            <option value="3">Master+Slave</option>
                         </select>
                     </div>
-                    <div class="param otmode-master">
-                        <h5>Enable slave interface</h5>
+                    <div class="param">
+                        <h5>Bypass</h5>
                         <label class="switch">
-                            <input type="checkbox" field="enableSlave" / title="Enable the OpenTherm slave port so a room unit can connect">
+                            <input type="checkbox" field="bypass" />
                             <span class="slider"></span>
                         </label>
                     </div>
@@ -3671,20 +3904,20 @@
                     <div class="param cool">
                         <h5>Cooling</h5>
                         <label class="switch">
-                            <input type="checkbox" field="boiler.coolOn" / title="Request cooling mode from the appliance; only sent if the appliance reports cooling support">
+                            <input type="checkbox" field="boiler.coolOn" / title="Request cooling mode using the selected appliance profile">
                             <span class="slider"></span>
                         </label>
                     </div>
                     <div class="param">
-                        <h5>Assume cooling capable</h5>
-                        <label class="switch">
-                            <input type="checkbox" field="boiler.assumeCooling" / title="Treat the appliance as cooling capable even when it leaves the OpenTherm cooling-config bit clear. Enable this for heat pumps that can cool but do not advertise it, which otherwise hides every cooling control.">
-                            <span class="slider"></span>
-                        </label>
+                        <h5>Appliance profile</h5>
+                        <select field="boiler.applianceProfile" title="Default follows reported capabilities. BLW Mono + AWHP 11 TR always enables cooling controls; the dashboard separately shows the appliance's current report.">
+                            <option value="default">Default</option>
+                            <option value="blw-mono-awhp-11-tr">BLW Mono + AWHP 11 TR</option>
+                        </select>
                     </div>
                     <div class="param">
                         <h5>Re-poll capabilities</h5>
-                        <button id="btnRepollCaps" type="button" onclick="repollCapabilities()" title="Ask the appliance again for its capability flags (DHW, cooling, second circuit). These are normally read once at start-up, so a heat pump that only advertises cooling while it is in cooling mode stays hidden until this is run." aria-label="Re-poll appliance capability flags">re-poll...</button>
+                        <button id="btnRepollCaps" type="button" onclick="repollCapabilities()" title="Ask the appliance again for its capability flags (DHW, cooling, second circuit). Cooling capability is also refreshed automatically every 30 seconds." aria-label="Re-poll appliance capability flags">re-poll...</button>
                         <div class="subtext" id="repollCapsInfo"></div>
                     </div>
                     <div class="param DHW">
@@ -3734,7 +3967,7 @@
                                 <span class="value"></span>
                                 <span class="unit">&deg;C</span>
                             </div>
-                            <input type="range" min="0" max="20" step="1" / title="Flow temperature sent when the circuit is switched off">
+                            <input type="range" min="0" max="40" step="1" />
                         </div>
                     </div>
                     <div class="param DHW range" field="boiler.dhwTemperature" title="DHW setpoint commanded to the appliance">
@@ -3805,14 +4038,38 @@
                             <input type="range" min="100" max="500" step="100" / title="Delay before the next OpenTherm request, in milliseconds">
                         </div>
                     </div>
+                    <div class="param range" field="otResponseTimeout">
+                        <h5>Response timeout</h5>
+                        <div class="flexline">
+                            <div class="valunit">
+                                <span class="value"></span>
+                                <span class="unit">ms</span>
+                            </div>
+                            <input type="range" min="300" max="1000" step="100" />
+                        </div>
+                    </div>
                     <div class="param">
                         <h5>Member ID</h5>
                         <input field="masterMemberId" intval / title="MemberID code this controller reports for itself">
                     </div>
-                    <div class="param">
+                    <div class="param app-heat">
                         <h5>no DHW set</h5>
                         <label class="switch">
                             <input type="checkbox" field="noDhwSet" / title="Never send a DHW setpoint to the appliance">
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+                    <div class="param">
+                        <h5>CH2 always on</h5>
+                        <label class="switch">
+                            <input type="checkbox" field="boiler.ch2AlwaysOn" />
+                            <span class="slider"></span>
+                        </label>
+                    </div>
+                    <div class="param">
+                        <h5>use CH off temp</h5>
+                        <label class="switch">
+                            <input type="checkbox" field="boiler.useChOffTemp" />
                             <span class="slider"></span>
                         </label>
                     </div>
@@ -3855,6 +4112,13 @@
                             <option value="0c00">automatic hydronic air purge</option>
                         </select>
                         <button onclick="sendOtRequest()" title="Remove this schedule block" aria-label="Remove this schedule block">send</button>
+                    </div>
+                </div>
+
+                <h4 class="otmode-master">Scan IDs</h4>
+                <div class="otmode-master">
+                    <div>
+                        <button onclick="sendScanRequest()">scan</button>
                     </div>
                 </div>
             </div>
@@ -4029,10 +4293,15 @@
                 </div>
                 
                 <h4>Timezone</h4>
-                <select field="timezone" intval title="Time zone used for schedules and timestamps">
-                    <option value="0">UTC</option>
-                    <option value="3600">UTC + 1</option>
-                    <option value="7200">UTC + 2</option>
+                <select field="timezone" title="Time zone used for schedules and timestamps">
+                    <option value="CET-1CEST,M3.5.0,M10.5.0/3">CET/CEST (UTC+1/UTC+2)</option>
+                    <option value="EET-2EEST,M3.5.0/3,M10.5.0/4">EET/EEST (UTC+2/UTC+3)</option>
+                    <option value="WET0WEST,M3.5.0/1,M10.5.0">WET/WEST (UTC+0/UTC+1)</option>
+                    <option value="GMT0BST,M3.5.0/1,M10.5.0">GMT/BST (UTC+0/UTC+1)</option>
+                    <option value="GMT0">GMT (UTC+0)</option>
+                    <option value="TRT-3">TRT (UTC+3)</option>
+                    <option value="MSK-3">MSK (UTC+3)</option>
+                    <option value="EET-2">EET (UTC+2)</option>
                 </select>
                 
                 <h4 class="firmware-heading">Firmware</h4>
@@ -4176,6 +4445,11 @@
     </div>
     <div id="toastContainer" class="toast-container" role="status" aria-live="polite" aria-atomic="true"></div>
     <script>
+        // Keep shared state in this script: release minification processes scripts independently.
+        const curveParameter = new URLSearchParams(location.search).get("curve");
+        const curveChannel = curveParameter === "0" ? 0 : curveParameter === "1" ? 1 : null;
+        const curveOnly = curveParameter !== null;
+
         // Constants + Defaults
         const 
         CURVE_MODE_SIMPLE = 0,
@@ -4231,11 +4505,13 @@
             haPrefix: "homeassistant",
             slaveApp: 0, // 0 = heat/cool, 1 = ventilation, 2 = solar storage
             otMode: 4, // Test
-            enableSlave: false,
+            bypass: false,
             otDelay: 100,
-            timezone: 3600,
+            otResponseTimeout: 1000,
+            timezone: "CET-1CEST,M3.5.0,M10.5.0/3",
             noDhwSet: false,
             boiler: {
+                applianceProfile: "default",
                 dhwOn: true,
                 dhwTemperature: 50,
                 dhwSchedule: {
@@ -4249,6 +4525,7 @@
                 dhwBlocking: false,
                 maxModulation: 100,
                 chOffTemp: 10,
+                useChOffTemp: true,
                 texhaustAsFloat: false
             },
             heating: [
@@ -4592,7 +4869,7 @@
                 }
 
                 hideLoginDialog();
-                showToast("Login successful", "success", 2500);
+                showToast("Login successful", "success");
                 addRecentEvent("Web UI login successful");
                 if (typeof window.refreshProtectedData === "function")
                     window.refreshProtectedData();
@@ -4626,7 +4903,7 @@
                 }
 
                 if (!resp.ok) {
-                    showToast("Could not save web login credentials", "error", 5000);
+                    showToast("Could not save web login credentials", "error");
                     return;
                 }
 
@@ -4634,18 +4911,18 @@
                 authConfigured = !deleteMode;
                 hideLoginDialog();
                 if (deleteMode) {
-                    showToast("Web UI login removed", "success", 3500);
+                    showToast("Web UI login removed", "success");
                     addRecentEvent("Web UI login removed");
                 }
                 else {
                     await fetch("/auth/logout", { method: "POST" });
-                    showToast("Web UI login credentials saved", "success", 3500);
+                    showToast("Web UI login credentials saved", "success");
                     addRecentEvent("Web UI login updated");
                     showLoginDialog("Credentials updated. Please log in.");
                 }
             }
             catch (err) {
-                showToast("Could not save web login credentials", "error", 5000);
+                showToast("Could not save web login credentials", "error");
             }
         }
 
@@ -5142,6 +5419,7 @@
                 activeTab: "dashboard",
                 currentCh: 0,
                 pinnedHeroFields: [],
+                autoscroll: true,
                 history: {}
             };
         }
@@ -5160,6 +5438,8 @@
                 state.currentCh = defaults.currentCh;
 
             state.pinnedHeroFields = normalizePinnedHeroFields(state.pinnedHeroFields);
+            if (typeof state.autoscroll !== "boolean")
+                state.autoscroll = defaults.autoscroll;
             state.history = normalizeHistoryTree(state.history);
             state.currentCh = Math.max(0, Math.min(1, state.currentCh));
             state.version = UI_STATE_VERSION;
@@ -5615,11 +5895,11 @@
 
                     if (pinnedHeroFields.has(fieldPath)) {
                         pinnedHeroFields.delete(fieldPath);
-                        showToast("Removed from dashboard", "info", 1800);
+                        showToast("Removed from dashboard", "info");
                     }
                     else {
                         pinnedHeroFields.add(fieldPath);
-                        showToast("Pinned to dashboard", "success", 1800);
+                        showToast("Pinned to dashboard", "success");
                     }
 
                     syncPinnedHeroFieldsToConfig();
@@ -5812,9 +6092,55 @@
             __(".CH2").forEach((ele) => {
                 ele.hidden = !ch2Available || slaveApp !== 0;
             });
+            for (let ch = 0; ch < 2; ch++) {
+                const card = _(`#heroRoomSetCard${ch + 1}`);
+                if (card) {
+                    const roomUnitSource = Number(config?.heating?.[ch]?.roomsetpoint?.source) === 1;
+                    card.hidden = roomUnitSource || (ch === 1 && (!ch2Available || slaveApp !== 0));
+                }
+            }
+            const dhwCard = _("#heroDhwCard");
+            if (dhwCard) {
+                const roomUnitSource = Number(config?.boiler?.dhwCtrlSource) === 1;
+                dhwCard.hidden = roomUnitSource || slaveApp !== 0 || statuscache?.slave?.slave_config_member?.dhw_present === false;
+            }
+        }
+
+        function updateCoolingSupportIndicator() {
+            const indicator = _("#coolingSupportIndicator");
+            if (!indicator)
+                return;
+            const appliance = statuscache?.appliance;
+            const report = appliance?.coolingReported;
+            const forced = appliance?.coolingForced === true;
+            indicator.dataset.state = report === true ? "available" : report === false ? "unavailable" : "unknown";
+            indicator.textContent = report === true ? "Reported available"
+                : report === false ? "Not currently reported" : "Unknown / stale";
+            indicator.title = (forced ? "BLW Mono + AWHP 11 TR: cooling controls forced on. " : "Default profile: reported capabilities. ")
+                + "Current appliance report, refreshed every 30 seconds; this does not mean the compressor is cooling.";
         }
 
         function updateHeroStateCard() {
+            updateCoolingSupportIndicator();
+            function setConnectionIcon(id, itemId, connected) {
+                const icon = _(`#${id}`);
+                const item = _(`#${itemId}`);
+                if (!icon || !item)
+                    return;
+
+                const hasConnectionStatus = connected === true || connected === false;
+                item.hidden = !hasConnectionStatus;
+                if (!hasConnectionStatus)
+                    return;
+
+                icon.classList.remove("is-true", "is-error", "is-unknown");
+                icon.classList.add(connected ? "is-true" : "is-error");
+                icon.innerHTML = iconMarkup(connected ? "dot" : "cross");
+                icon.title = connected ? "connected" : "disconnected";
+            }
+
+            setConnectionIcon("stateOtMaster", "stateOtMasterItem", statuscache?.master?.connected);
+            setConnectionIcon("stateOtSlave", "stateOtSlaveItem", statuscache?.roomunit?.connected);
             setStateIcon("stateFlame", statuscache?.slave?.status?.flame, true);
 
             function setTriStateEnabledIcon(id, active, enabled, suspended = false) {
@@ -5824,25 +6150,26 @@
 
                 icon.classList.remove("is-true", "is-false", "is-inactive", "is-error", "is-unknown", "is-suspended");
 
-                if (enabled === false) {
-                    icon.classList.add("is-false");
-                    icon.innerHTML = iconMarkup("cross");
-                    icon.title = "disabled";
+
+                if (active === true) {
+                    icon.classList.add("is-true");
+                    icon.innerHTML = iconMarkup("check");
+                    icon.title = "active";
                 }
                 else if (suspended === true) {
                     icon.classList.add("is-suspended");
                     icon.innerHTML = iconMarkup("pause");
                     icon.title = "suspended";
                 }
-                else if (active === true) {
-                    icon.classList.add("is-true");
-                    icon.innerHTML = iconMarkup("check");
-                    icon.title = "active";
-                } 
                 else if (enabled === true) {
                     icon.classList.add("is-inactive");
                     icon.innerHTML = iconMarkup("circle");
                     icon.title = "inactive";
+                }
+                else if (enabled === false){
+                    icon.classList.add("is-false");
+                    icon.innerHTML = iconMarkup("cross");
+                    icon.title = "disabled";
                 }
                 else {
                     icon.classList.add("is-unknown");
@@ -5925,11 +6252,15 @@
 
             const stateCard = _(".metric-card.metric-state-card");
             const stateSignature = [
+                statuscache?.roomunit?.connected,
+                statuscache?.slave?.connected,
                 statuscache?.slave?.status?.flame,
                 statuscache?.slave?.status?.ch_mode,
                 statuscache?.slave?.status?.ch2_mode,
                 statuscache?.master?.status?.data?.ch_enable,
                 statuscache?.master?.status?.data?.ch2_enable,
+                getStatusValueByPath("heatercircuit.$.suspended", 0),
+                getStatusValueByPath("heatercircuit.$.suspended", 1),
                 statuscache?.slave?.status?.cooling,
                 statuscache?.master?.status?.data?.cooling_enable,
                 statuscache?.slave?.status?.dhw_mode,
@@ -5956,13 +6287,18 @@
                 if (val == null)
                     return;
 
+                if (ele.getAttribute("field") === "heatercircuit.$.piError") {
+                    ele.classList.add(val >= -2 && val <= 2 ? "pi-error-in-deadband" : "pi-error-outside-deadband");
+                    return;
+                }
+
                 const range = resolveValueRange(ele);
                 applyValueColorClass(ele, val, unit, range.minRaw, range.maxRaw);
             });
         }
 
         function clearValueColorClasses(ele) {
-            ele.classList.remove("temp-cold", "temp-hot", "temp-veryhot", "value-high");
+            ele.classList.remove("temp-cold", "temp-hot", "temp-veryhot", "value-high", "pi-error-in-deadband", "pi-error-outside-deadband");
         }
 
         function getValueColorClass(value, unit, minRaw, maxRaw) {
@@ -6029,6 +6365,54 @@
             flowmin: 0,
             flowmax: 0
         };
+
+        const curvePin = {
+            curve: null,
+            parent: null,
+            nextSibling: null
+        };
+
+        function unpinCurve() {
+            if (!curvePin.parent)
+                return;
+
+            const nextSibling = curvePin.nextSibling?.parentNode === curvePin.parent
+                ? curvePin.nextSibling
+                : null;
+            curvePin.parent.insertBefore(curvePin.curve, nextSibling);
+            curvePin.curve.classList.remove("is-pinned");
+            curvePin.curve.style.removeProperty("left");
+            curvePin.curve.style.removeProperty("top");
+            curvePin.curve.style.removeProperty("width");
+            curvePin.curve = null;
+            curvePin.parent = null;
+            curvePin.nextSibling = null;
+            _("#curvePinToggle").checked = false;
+        }
+
+        function setCurvePinned(pinned) {
+            if (pinned === !!curvePin.parent)
+                return;
+            if (!pinned) {
+                unpinCurve();
+                return;
+            }
+
+            const canvas = _("#canvas");
+            const curve = canvas.parentElement;
+            const rect = curve.getBoundingClientRect();
+
+            curvePin.curve = curve;
+            curvePin.parent = curve.parentElement;
+            curvePin.nextSibling = curve.nextSibling;
+            document.body.appendChild(curve);
+
+            curve.classList.add("is-pinned");
+            curve.style.left = `${rect.left}px`;
+            curve.style.top = `${rect.top}px`;
+            curve.style.width = `${rect.width}px`;
+            _("#curvePinToggle").checked = true;
+        }
 
         // Compute curve axes for current flow settings.
         function getCurveAxes() {
@@ -6267,6 +6651,7 @@
             const fmg = Math.ceil(flowmax / 10) * 10 + 5; // flowmax for graph
             let p; // reused by the grid-label loops below
 
+            const ost = statuscache.outsideTemp?.current;
             canvas.width = width;
             canvas.height = 20 + (fmg - 20) * canvas.width / 100;
             const axes = getCurveAxes();
@@ -6277,10 +6662,10 @@
             const ostsThresh = ostsEnabled ? (roomset + hcfg.outsideSuspend?.offset) : xaxis.min;
             let ostCutoff = ostsThresh;
             var ctx = canvas.getContext("2d");
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
 
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
             ctx.lineWidth = 1;
-            ctx.fillStyle = "#FFF";
+            ctx.fillStyle = "#CCC";
             ctx.textBaseline = "middle";
             ctx.textAlign = "center";
             ctx.font = '11px sans-serif';
@@ -6298,11 +6683,11 @@
             for (let y = yaxis.min; y <= yaxis.max; y += yaxis.step) {
                 drawLine(xaxis.min, y, xaxis.max, y);
                 p = getPoint(0, y);
-                ctx.fillText(y, origin.x - 10, p.y);
+                ctx.fillText(y, origin.x - 12, p.y);
             }
             ctx.stroke();
 
-            ctx.strokeStyle = "#111";
+            ctx.strokeStyle = "#222";
             ctx.beginPath();
             for (let y = yaxis.min + yaxis.step / 2; y <= yaxis.max; y += yaxis.step) {
                 drawLine(xaxis.min, y, xaxis.max, y)
@@ -6315,10 +6700,10 @@
             for (let x = xaxis.min; x >= xaxis.max; x -= xaxis.step) {
                 drawLine(x, yaxis.min, x, yaxis.max);
                 p = getPoint(x, 0);
-                ctx.fillText(x, p.x, origin.y + 10);
+                ctx.fillText(x, p.x, origin.y + 12);
             }
             ctx.stroke();
-            ctx.strokeStyle = "#111";
+            ctx.strokeStyle = "#222";
             ctx.beginPath();
             for (var x = xaxis.min - xaxis.step / 2; x >= xaxis.max; x -= xaxis.step) {
                 drawLine(x, yaxis.min, x, yaxis.max);
@@ -6326,8 +6711,8 @@
             ctx.stroke();
 
             //draw x-axis
-            ctx.lineWidth = 2;
-            ctx.strokeStyle = "#fff";
+            ctx.lineWidth = 1;
+            ctx.strokeStyle = "#CCC";
             ctx.beginPath();
             drawLine(xaxis.min, yaxis.min, xaxis.max, yaxis.min);
             ctx.stroke();
@@ -6345,19 +6730,21 @@
             if (hcfg.curveMode == CURVE_MODE_MULTIPOINT)
                 hcfg.points = normalizeCurvePoints(hcfg.points);
             let roomcomp = 0;
-            if (hcfg.roomComp?.enabled ?? false) {
-                const hcs = statuscache?.heatercircuit?.[currentCh] ?? {};
-                if (hcs?.roomtemp !== undefined) {
-                    const e = roomset - hcs.roomtemp;
-                    // (+ binds tighter than ??, so the fallback must be parenthesised,
-                    //  otherwise a missing roomcompInteg yields NaN)
-                    roomcomp = (hcfg.roomComp?.p ?? 0) * e + (hcs.roomcompInteg ?? 0);
-                    // boost
-                    if (e > 1.0)
-                        roomcomp += (hcfg.roomComp?.boost ?? 0) * e;
-                    roomcomp = clip(roomcomp, 12, -5);
-                }
+            let pi_err = 0;
+            let roomCompActive = false;
+
+            const hcs = statuscache?.heatercircuit?.[currentCh] ?? {};
+            if (hcs?.roomtemp !== undefined) {
+                pi_err = roomset - hcs.roomtemp;
+                roomcomp = (hcfg.roomComp?.p ?? 0) * pi_err + (hcs.roomcompInteg ?? 0);
+                // boost
+                if (pi_err > 1.0)
+                    roomcomp += (hcfg.roomComp?.boost ?? 0) * pi_err;
+                roomcomp = clip(roomcomp, 12, -5);
+
+                roomCompActive = hcs?.roomMode === "auto";
             }
+
 
             function getPoint(ot, ft) {
                 return {
@@ -6366,9 +6753,14 @@
                 }
             }
 
-            function drawMarkerPoint(p, color) {
-                ctx.fillStyle = color;
-                ctx.fillRect(p.x - 3, p.y - 3, 6, 6);    
+            function drawMarkerPoint(p, color, fillblack = false, leftAligned = false) {
+                ctx.strokeStyle = color;
+                ctx.fillStyle = fillblack ? "#000" : color;
+                ctx.lineWidth = 2;
+                const x = leftAligned ? p.x : p.x - 3;
+                ctx.fillRect(x, p.y - 3, 6, 6);
+                if (fillblack)
+                    ctx.strokeRect(x, p.y - 3, 6, 6);
             }
 
             function drawFlowCurve(color, delta=0.0, DeltaPostLimit=false) {
@@ -6456,8 +6848,7 @@
             if (retDelta !== 0)
                 drawFlowCurve("#58F", -retDelta, true); // draw return limit curve
 
-            if (roomcomp != 0)
-                drawFlowCurve("#0F0", roomcomp);
+            drawFlowCurve("#0F0", roomcomp);
 
             drawFlowCurve("#F00");
 
@@ -6466,7 +6857,7 @@
             ft = clip(ft, 100, flowmin);
             const bp = getPoint(ostCutoff, ft); //foot
             if (bp.x >= xaxis.min)
-                drawMarkerPoint(bp, '#F00');
+                drawMarkerPoint(bp, '#F00', false, true);
 
             // Draw configured curve points to verify multipoint input mapping.
             if ((hcfg.curveMode ?? 0) === CURVE_MODE_MULTIPOINT) {
@@ -6476,15 +6867,44 @@
                 });
             }
 
-            if (statuscache.outsideTemp?.current !== undefined) {
+            function drawAxisIndicator(axis, value, col, fillColor, inside = false) {
+                const point = (axis === 'y') ? getPoint(xaxis.min, value) : getPoint(value, yaxis.min);
+                ctx.strokeStyle = col;
+                ctx.fillStyle = fillColor;
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(point.x , point.y);
+                if (axis === 'y') {
+                    ctx.lineTo(point.x + (inside ? 8 : -8), point.y + 5);
+                    ctx.lineTo(point.x + (inside ? 8 : -8), point.y - 5);
+                }
+                else {
+                    ctx.lineTo(point.x + 5, point.y + (inside ? -8 : 8));
+                    ctx.lineTo(point.x - 5, point.y + (inside ? -8 : 8));
+                }
+                ctx.closePath();
+                if (fillColor)
+                    ctx.fill();
+
+                ctx.stroke();
+            }
+
+            if ((statuscache.outsideTemp?.current !== undefined) && (ost <= ostCutoff)) {
                 //draw outsidetemp & it's flowtemperature
-                let ftsensor = getFlowTemperature(statuscache.outsideTemp.current, roomset, hcfg) + roomcomp;
+                let ftsensor = getFlowTemperature(ost, roomset, hcfg);
+                const deadband = (pi_err >= -0.2) && (pi_err <= 0.2);
+                let col;
+                if (!deadband && roomCompActive) {
+                    ftsensor += roomcomp;
+                    col = '#0F0'; // green when room compensation is active
+                }
+                else
+                    col = '#F00'; // red when room compensation is inactive
+
                 ftsensor = clip(ftsensor, flowmax, flowmin);
-                let psensor = getPoint(statuscache.outsideTemp.current, ftsensor);
-                drawMarkerPoint(psensor, '#F83');
+                const psensor = getPoint(ost, ftsensor);
                 
                 ctx.lineWidth = 1;
-
                 ctx.strokeStyle = "#58F";
                 ctx.beginPath();
                 ctx.moveTo(psensor.x, origin.y);
@@ -6492,38 +6912,69 @@
                 ctx.stroke();
 
                 ctx.strokeStyle = "#F83";
+                ctx.fillStyle = "#F83";
                 ctx.beginPath();
                 ctx.moveTo(origin.x, psensor.y);
                 ctx.lineTo(psensor.x, psensor.y);
                 ctx.fillText(Math.round(ftsensor * 10) / 10, psensor.x - 20, psensor.y - 12);
                 ctx.stroke();
+
+                drawMarkerPoint(psensor, col, true);
             }
 
-            // draw outsideTemp min/max band and avg marker along the x-axis
+            if (retDelta !== 0) {
+                // draw return limit
+                let ftsensor = getFlowTemperature(statuscache.outsideTemp?.current, roomset, hcfg);
+                ftsensor = clip(ftsensor, flowmax, flowmin) - retDelta;
+                const psensor = getPoint(statuscache.outsideTemp?.current, ftsensor);
+                if (ost <= ostCutoff) {
+                    drawMarkerPoint(psensor, '#68F', true);
+                    ctx.strokeStyle = "#68F";
+                    ctx.fillStyle = "#68F";
+                    ctx.lineWidth = 1;
+                    ctx.beginPath();
+                    ctx.moveTo(origin.x, psensor.y);
+                    ctx.lineTo(psensor.x, psensor.y);
+                    ctx.lineTo(psensor.x, origin.y);
+                    ctx.fillText(Math.round(ftsensor * 10) / 10, psensor.x + 20, psensor.y + 8);
+                    ctx.stroke();
+                }
+            }
+
             if (statuscache.outsideTemp?.min !== undefined && statuscache.outsideTemp?.max !== undefined) {
+                // draw outsideTemp min/max band and avg marker along the x-axis
                 const otMin = clip(statuscache.outsideTemp.min, xaxis.min, xaxis.max);
                 const otMax = clip(statuscache.outsideTemp.max, xaxis.min, xaxis.max);
                 const pMin = getPoint(otMin, yaxis.min);
                 const pMax = getPoint(otMax, yaxis.min);
-                ctx.strokeStyle = "rgba(80, 160, 255, 0.75)";
-                ctx.lineWidth = 8;
+                ctx.strokeStyle = "rgba(80, 160, 255, 0.85)";
+                ctx.lineWidth = 4;
                 ctx.beginPath();
                 ctx.moveTo(pMax.x, pMax.y);
                 ctx.lineTo(pMin.x, pMin.y);
                 ctx.stroke();
-
-                if (statuscache.outsideTemp?.avg !== undefined) {
-                    const otAvg = clip(statuscache.outsideTemp.avg, xaxis.min, xaxis.max);
-                    const pAvg = getPoint(otAvg, yaxis.min);
-                    ctx.fillStyle = "#58F";
-                    ctx.beginPath();
-                    ctx.moveTo(pAvg.x, pAvg.y - 6);
-                    ctx.lineTo(pAvg.x - 4, pAvg.y + 2);
-                    ctx.lineTo(pAvg.x + 4, pAvg.y + 2);
-                    ctx.closePath();
-                    ctx.fill();
-                }
             }
+
+            if (statuscache.heatercircuit?.[currentCh]?.flowStats !== undefined) {
+                const flowStats = statuscache.heatercircuit[currentCh].flowStats;
+                const pMin = getPoint(xaxis.min, flowStats.min);
+                const pMax = getPoint(xaxis.min, flowStats.max);
+                ctx.strokeStyle = "rgba(255, 128, 40, 0.85)";
+                ctx.lineWidth = 4;
+                ctx.beginPath();
+                ctx.moveTo(pMax.x, pMax.y);
+                ctx.lineTo(pMin.x, pMin.y);
+                ctx.stroke();
+            }
+
+            if (statuscache.outsideTemp?.avg !== undefined)
+                drawAxisIndicator('x', statuscache.outsideTemp.avg, "#58F", "#000");
+
+            if (statuscache.outsideTemp?.current !== undefined)
+                drawAxisIndicator('x', statuscache.outsideTemp.current, "#58F", "#58F");
+
+            if (ostsEnabled === true)
+                drawAxisIndicator('x', ostsThresh, "#58F", "#F00", true)
 
             if (curveDrag.active) {
                 ctx.beginPath();
@@ -6545,50 +6996,20 @@
                 ctx.setLineDash([]);
             }
 
-            if (retDelta !== 0) {
-                // draw return limit
-                let ftsensor = getFlowTemperature(statuscache.outsideTemp?.current, roomset, hcfg) - retDelta;
-                let psensor = getPoint(statuscache.outsideTemp?.current, ftsensor);
-                drawMarkerPoint(psensor, '#68F');
-                ctx.strokeStyle = "#68F";
-                ctx.lineWidth = 1;
-                ctx.beginPath();
-                ctx.moveTo(origin.x, psensor.y);
-                ctx.lineTo(psensor.x, psensor.y);
-                ctx.lineTo(psensor.x, origin.y);
-                ctx.fillText(Math.round(ftsensor * 10) / 10, psensor.x + 20, psensor.y + 8);
-                ctx.stroke();
-            }
-
             //draw markers
             config.heating?.[currentCh]?.marker?.forEach(function (m) {
-                drawMarkerPoint(getPoint(m.ot, m.ft), '#3f8');
+                drawMarkerPoint(getPoint(m.ot, m.ft), '#38f');
             });
 
-            function drawIndicator(point, col, filled) {
-                ctx.strokeStyle = col;
-                ctx.fillStyle = col;
-                ctx.lineWidth = 1;
-                ctx.beginPath();
-                ctx.moveTo(point.x , point.y);
-                ctx.lineTo(point.x + 11, point.y + 5);
-                ctx.lineTo(point.x + 11, point.y - 5);
-                ctx.closePath();
-                if (filled === true)
-                    ctx.fill();
-                else
-                    ctx.stroke();
-            }
-
             // draw current flow temp
-            let flow = (currentCh == 0) ? statuscache.slave?.flow_t : statuscache.slave?.flow_t2;
+            const flow = (currentCh == 0) ? statuscache.slave?.flow_t : statuscache.slave?.flow_t2;
             if (flow !== undefined && flow !== null) {
-                drawIndicator(getPoint(xaxis.min, flow), "#fa0", statuscache.slave?.status?.flame);
+                drawAxisIndicator('y', flow, "#fa0", statuscache.slave?.status?.flame ? "#fa0" : null);
             }
 
-            let ret = statuscache.heatercircuit?.[currentCh]?.returnTemp;
+            const ret = statuscache.heatercircuit?.[currentCh]?.returnTemp;
             if (ret !== undefined && ret !== null) {
-                drawIndicator(getPoint(xaxis.min, ret), "#58f", true);
+                drawAxisIndicator('y', ret, "#58f", "#58f");
             }
         }
 
@@ -6631,22 +7052,22 @@
                     return;
 
                 if (xhr.status < 200 || xhr.status >= 300) {
-                    showToast("Error sending WiFi credentials:\nHTTP " + xhr.status, "error", 5000);
+                    showToast("Error sending WiFi credentials:\nHTTP " + xhr.status, "error");
                     addRecentEvent("WiFi connect failed");
                     return;
                 }
 
-                showToast("WiFi credentials sent", "success", 3000);
+                showToast("WiFi credentials sent", "success");
                 closeWifiSetup();
                 flashElement("#wifiGroup");
                 addRecentEvent("WiFi connect requested");
             };
             xhr.onerror = () => {
-                showToast("Error sending WiFi credentials:\nnetwork request failed", "error", 5000);
+                showToast("Error sending WiFi credentials:\nnetwork request failed", "error");
                 addRecentEvent("WiFi connect failed");
             };
             xhr.ontimeout = () => {
-                showToast("Error sending WiFi credentials:\nrequest timeout", "error", 5000);
+                showToast("Error sending WiFi credentials:\nrequest timeout", "error");
                 addRecentEvent("WiFi connect timeout");
             };
             xhr.timeout = UI_TIMINGS.statusXhrTimeoutMs;
@@ -6665,7 +7086,7 @@
                     return;
 
                 if (xhr.status < 200 || xhr.status >= 300) {
-                    showToast("Error saving configuration:\nHTTP " + xhr.status, "error", 5000);
+                    showToast("Error saving configuration:\nHTTP " + xhr.status, "error");
                     addRecentEvent("Configuration save failed");
                     return;
                 }
@@ -6675,11 +7096,11 @@
                 addRecentEvent("Configuration saved");
             };
             xhr.onerror = () => {
-                showToast("Error saving configuration:\nnetwork request failed", "error", 5000);
+                showToast("Error saving configuration:\nnetwork request failed", "error");
                 addRecentEvent("Configuration save failed");
             };
             xhr.ontimeout = () => {
-                showToast("Error saving configuration:\nrequest timeout", "error", 5000);
+                showToast("Error saving configuration:\nrequest timeout", "error");
                 addRecentEvent("Configuration save timeout");
             };
             xhr.timeout = UI_TIMINGS.statusXhrTimeoutMs;
@@ -6691,7 +7112,7 @@
         function adjustFlowSetTemp(ch, delta) {
             const currentValue = parseNumber(getStatusValueByPath("heatercircuit.$.flowsetpoint", ch));
             if (currentValue == null) {
-                showToast("No flow setpoint available", "warning", 3000);
+                showToast("No flow setpoint available", "warning");
                 return;
             }
 
@@ -6711,7 +7132,7 @@
                     flashElement(`#heroFlowSetCard${ch === 0 ? "" : "2"}`);
                 })
                 .catch((err) => {
-                    showToast("Error setting flow setpoint:\n" + err.message, "error", 5000);
+                    showToast("Error setting flow setpoint:\n" + err.message, "error");
                     addRecentEvent("Flow setpoint update failed");
                 });
         }
@@ -6749,7 +7170,7 @@
                     addRecentEvent(`Flow mode ${modeKey}`);
                 })
                 .catch((err) => {
-                    showToast("Error setting flow mode:\n" + err.message, "error", 5000);
+                    showToast("Error setting flow mode:\n" + err.message, "error");
                     addRecentEvent("Flow mode update failed");
                 });
         }
@@ -6757,7 +7178,7 @@
         function adjustDhwSetTemp(delta) {
             const currentValue = parseNumber(statuscache?.dhw?.setpoint);
             if (currentValue == null) {
-                showToast("No DHW setpoint available", "warning", 3000);
+                showToast("No DHW setpoint available", "warning");
                 return;
             }
 
@@ -6775,7 +7196,7 @@
                     flashElement("#heroDhwCard");
                 })
                 .catch((err) => {
-                    showToast("Error setting DHW setpoint:\n" + err.message, "error", 5000);
+                    showToast("Error setting DHW setpoint:\n" + err.message, "error");
                     addRecentEvent("DHW setpoint update failed");
                 });
         }
@@ -6800,7 +7221,7 @@
                     addRecentEvent(`DHW mode ${modeKey}`);
                 })
                 .catch((err) => {
-                    showToast("Error setting DHW mode:\n" + err.message, "error", 5000);
+                    showToast("Error setting DHW mode:\n" + err.message, "error");
                     addRecentEvent("DHW mode update failed");
                 });
         }
@@ -6808,7 +7229,7 @@
         function adjustCoolingCtrl(delta) {
             const currentValue = parseNumber(statuscache?.cooling?.setpoint);
             if (currentValue == null) {
-                showToast("No cooling control value available", "warning", 3000);
+                showToast("No cooling control value available", "warning");
                 return;
             }
 
@@ -6825,7 +7246,7 @@
                     flashElement("#heroCoolingCard");
                 })
                 .catch((err) => {
-                    showToast("Error setting cooling control:\n" + err.message, "error", 5000);
+                    showToast("Error setting cooling control:\n" + err.message, "error");
                     addRecentEvent("Cooling control update failed");
                 });
         }
@@ -6849,7 +7270,7 @@
                     addRecentEvent(`Cooling mode ${enabled ? "on" : "off"}`);
                 })
                 .catch((err) => {
-                    showToast("Error setting cooling mode:\n" + err.message, "error", 5000);
+                    showToast("Error setting cooling mode:\n" + err.message, "error");
                     addRecentEvent("Cooling mode update failed");
                 });
         }
@@ -6931,7 +7352,7 @@
         function adjustVentSetpoint(delta) {
             const currentValue = getVentSetpoint();
             if (currentValue == null) {
-                showToast("No ventilation setpoint available", "warning", 3000);
+                showToast("No ventilation setpoint available", "warning");
                 return;
             }
 
@@ -6949,7 +7370,7 @@
                     flashElement("#heroVentCard");
                 })
                 .catch((err) => {
-                    showToast("Error setting ventilation setpoint:\n" + err.message, "error", 5000);
+                    showToast("Error setting ventilation setpoint:\n" + err.message, "error");
                     addRecentEvent("Ventilation setpoint update failed");
                 });
         }
@@ -6973,7 +7394,7 @@
                     addRecentEvent(`Ventilation ${enabled ? "on" : "off"}`);
                 })
                 .catch((err) => {
-                    showToast("Error setting ventilation mode:\n" + err.message, "error", 5000);
+                    showToast("Error setting ventilation mode:\n" + err.message, "error");
                     addRecentEvent("Ventilation mode update failed");
                 });
         }
@@ -7044,7 +7465,7 @@
         function adjustRoomSetpoint(ch, delta) {
             const currentValue = parseNumber(statuscache?.heatercircuit?.[ch]?.roomsetpoint ?? roomsetpoint[ch]);
             if (currentValue == null) {
-                showToast("No room setpoint available", "warning", 3000);
+                showToast("No room setpoint available", "warning");
                 return;
             }
 
@@ -7066,7 +7487,7 @@
                     flashElement(`#heroRoomSetCard${ch + 1}`);
                 })
                 .catch((err) => {
-                    showToast("Error setting room setpoint:\n" + err.message, "error", 5000);
+                    showToast("Error setting room setpoint:\n" + err.message, "error");
                     addRecentEvent("Room setpoint update failed");
                 });
         }
@@ -7093,7 +7514,7 @@
                     addRecentEvent(`Room ${ch + 1} mode ${modeKey}`);
                 })
                 .catch((err) => {
-                    showToast("Error setting room mode:\n" + err.message, "error", 5000);
+                    showToast("Error setting room mode:\n" + err.message, "error");
                     addRecentEvent("Room mode update failed");
                 });
         }
@@ -7149,7 +7570,7 @@
                     addRecentEvent("Reboot requested");
                 })
                 .catch((err) => {
-                    showToast("Error requesting reboot:\n" + err.message, "error", 5000);
+                    showToast("Error requesting reboot:\n" + err.message, "error");
                 });
         };
 
@@ -7178,7 +7599,7 @@
             let heatCfg = config.heating[currentCh];
             // Use selected curve mode to compute marker flow temperature.
             let ft = getFlowTemperature(
-                statuscache.outsideTemp,
+                statuscache.outsideTemp?.current,
                 roomsetpoint[currentCh],
                 heatCfg
             );
@@ -7187,7 +7608,7 @@
                 heatCfg.marker = [];
             heatCfg.marker.push({
                 comment: comment,
-                ot: statuscache.outsideTemp,
+                ot: statuscache.outsideTemp?.current,
                 ft: Math.round(ft * 10) / 10.0,
                 rs: roomsetpoint[currentCh]
             });
@@ -7901,11 +8322,11 @@
             const daysVal = _(program.daysSelector)?.value;
 
             if (parseScheduleTime(timeVal) == null) {
-                showToast("Please provide a valid time", "warning", 3000);
+                showToast("Please provide a valid time", "warning");
                 return;
             }
             if (!Number.isFinite(setpointVal)) {
-                showToast(`Please provide a valid ${program.valueLabel} value`, "warning", 3000);
+                showToast(`Please provide a valid ${program.valueLabel} value`, "warning");
                 return;
             }
 
@@ -8051,11 +8472,11 @@
                 })
                 .then(data => {
                     exportJson(data, "ot_items");
-                    showToast("OT items exported successfully", "success", 3000);
+                    showToast("OT items exported successfully", "success");
                     addRecentEvent("OT items exported");
                 })
                 .catch(err => {
-                    showToast("Error exporting OT items:\n" + err.message, "error", 5000);
+                    showToast("Error exporting OT items:\n" + err.message, "error");
                     addRecentEvent("OT items export failed");
                 });
         }
@@ -8085,15 +8506,30 @@
                         _("#modalBody").innerHTML = "REFUSED<br>";
                     
                     _("#modalBody").innerHTML += `<pre>${JSON.stringify(data, null, 2)}</pre>`;
-                    showToast(rc >= 128 ? "OT request accepted" : "OT request refused", rc >= 128 ? "success" : "warning", 3500);
+                    showToast(rc >= 128 ? "OT request accepted" : "OT request refused", rc >= 128 ? "success" : "warning");
                     addRecentEvent(rc >= 128 ? "OT request accepted" : "OT request refused");
                 })
                 .catch(err => {
                     _("#modalBody").textContent = "Error:\n" + err.message;
-                    showToast("Error sending OT request:\n" + err.message, "error", 5000);
+                    showToast("Error sending OT request:\n" + err.message, "error");
                     addRecentEvent("OT request failed");
                 });
         };
+
+        function sendScanRequest () {
+            fetch(`/scanids`)
+                .then(resp => {
+                    if (!resp.ok) throw new Error("HTTP " + resp.status);
+                })
+                .then(data => {
+                    showToast("Scan started.", "success");
+                    addRecentEvent("Scan started");
+                })
+                .catch(err => {
+                    showToast("Error sending scan request:\n" + err.message, "error");
+                    addRecentEvent("Scan request failed");
+                });
+        }
 
         // copy simplecurve to multipoint curve
         function copyCurve() {
@@ -8130,6 +8566,7 @@
 
         function toggleAutoScroll(checkbox) {
             autoscroll = !!checkbox?.checked;
+            saveUiState({ autoscroll });
         }
 
         let turboDialogCh = 0;
@@ -8161,7 +8598,7 @@
                     addRecentEvent(`Turbo CH${ch + 1}: +${shift} °C, ${duration} min`);
                 })
                 .catch((err) => {
-                    showToast("Error setting turbo:\n" + err.message, "error", 5000);
+                    showToast("Error setting turbo:\n" + err.message, "error");
                 });
         }
 
@@ -8206,7 +8643,7 @@
                 if (xhr.status < 200 || xhr.status >= 300) {
                     wifiScanRunning = false;
                     _("#wifiRescanBtn").disabled = false;
-                    showToast("WiFi scan failed", "error", UI_TIMINGS.scanErrorToastMs);
+                    showToast("WiFi scan failed", "error");
                     addRecentEvent("WiFi scan failed");
                     return;
                 }
@@ -8308,14 +8745,35 @@
             trendResizeObserver.observe(trendChart);
             let tabEnterTimer = null;
             const uiState = loadUiState();
+            autoscroll = uiState.autoscroll;
+            _("#logAutoscroll").checked = autoscroll;
+            _("#curvePinToggle").checked = false;
             const updateGlobalToolbarVisibility = (tabName) => {
                 const toolbar = _("#globalToolbar");
                 if (!toolbar)
                     return;
 
-                toolbar.hidden = !(tabName === "setup" || tabName === "heatingcurve");
+                toolbar.hidden = curveOnly || !(tabName === "setup" || tabName === "heatingcurve");
             };
-            currentCh = uiState.currentCh;
+            currentCh = curveOnly ? (curveChannel ?? 0) : uiState.currentCh;
+            function updateCurveChannelVisibility() {
+                if (!curveOnly)
+                    return;
+
+                const hint = _("#curveChannelHint");
+                const ch2Present = statuscache?.slave?.slave_config_member?.ch2_present;
+                if (curveChannel === null)
+                    hint.textContent = "Invalid curve parameter. Use curve=0 or curve=1.";
+                else if (curveChannel === 1 && ch2Present !== true)
+                    hint.textContent = ch2Present === undefined
+                        ? "Waiting for heating circuit 2 status..."
+                        : "Heating circuit 2 is not available.";
+                else
+                    hint.textContent = "";
+                hint.hidden = hint.textContent === "";
+                _("#heatingcurve .curve").hidden = !hint.hidden;
+            }
+            updateCurveChannelVisibility();
             pinnedHeroFields = new Set(uiState.pinnedHeroFields || []);
             historyTree = normalizeHistoryTree(uiState.history);
             if (pinnedHeroFields.size === 0) {
@@ -8354,6 +8812,9 @@
                     if (!tabElement)
                         return;
 
+                    if (tabName !== "heatingcurve")
+                        unpinCurve();
+
                     __("div.nav li").forEach(x => x.classList.remove("active"));
                     __(".tab").forEach(x => x.hidden = true);
 
@@ -8384,19 +8845,25 @@
                     if (tabName === "heatingcurve")
                         drawCurve();
 
-                    saveUiState({
-                        activeTab: tabName,
-                        currentCh: currentCh
-                    });
+                    if (!curveOnly) {
+                        saveUiState({
+                            activeTab: tabName,
+                            currentCh: currentCh
+                        });
+                    }
                 };
             });
-            const initialNav = _(`div.nav li[tab="${uiState.activeTab}"][channel="${currentCh}"]`) ||
+            const initialNav = curveOnly ? _(`div.nav li[tab="heatingcurve"][channel="${currentCh}"]`) :
+                _(`div.nav li[tab="${uiState.activeTab}"][channel="${currentCh}"]`) ||
                 _(`div.nav li[tab="${uiState.activeTab}"]`) ||
                 _("div.nav li.active");
             if (initialNav)
                 initialNav.click();
 
             const curveCanvas = _("#canvas");
+            _("#curvePinToggle").addEventListener("change", (ev) => {
+                setCurvePinned(ev.currentTarget.checked);
+            });
             const curveResizeObserver = new ResizeObserver(() => {
                 if (_("#heatingcurve").hidden)
                     return;
@@ -8405,6 +8872,12 @@
                     drawCurve();
             });
             curveResizeObserver.observe(curveCanvas.parentElement);
+            if (curveOnly) {
+                const connectionHintObserver = new MutationObserver(() => {
+                    _("#curveConnectionHint").hidden = _("#nocon").hidden;
+                });
+                connectionHintObserver.observe(_("#nocon"), { attributes: true, attributeFilter: ["hidden"] });
+            }
 
             _("#title").onclick  = (ev) => {
                 if (window.location.protocol == "file:")
@@ -8422,7 +8895,7 @@
                             Object.assign(statuscache, status);
                             consumeStatusCache();
                         } catch (error) {
-                            showToast("Invalid JSON file: " + error.message, "error", 5000);
+                            showToast("Invalid JSON file: " + error.message, "error");
                         }
                     };
                     reader.readAsText(file);
@@ -8455,14 +8928,14 @@
                 });
 
                 switch (parseInt(mode)) {
-                    case 1:
-                    case 4:
+                    case 1: // master
+                    case 3: // master+slave
                         // show elements for master mode
                         __('.otmode-master').forEach(function(ele) {
                             ele.hidden = false;
                         });
                         break;
-                    case 2:
+                    case 2: // repeater
                         // show elements for repeater mode
                         __('.otmode-repeater').forEach(function(ele) {
                             ele.hidden = false;
@@ -8687,6 +9160,16 @@
                 return val;
             }
 
+            function updateBypassControl(root=document) {
+                const bypass = getStatusValueByPath("bypass");
+                if (typeof bypass !== "boolean")
+                    return;
+
+                const control = _('input[type="checkbox"][field="bypass"]', root);
+                if (control)
+                    control.checked = bypass;
+            }
+
             function updateUi(root=document) {
                 __('input:not([type]), input[type="password"]', root).forEach(ele => {
                     if (!ele.hasAttribute('field') || ele.hidden)
@@ -8703,6 +9186,8 @@
                     ele.checked = getConfigValFromPath(path);
                     ele.dispatchEvent(new Event("change"));
                 });
+
+                updateBypassControl(root);
 
                 __(".range[field]", root).forEach(ele => {
                     setRangeParam(ele);
@@ -8754,6 +9239,7 @@
                 drawScheduleTable();
                 drawDhwScheduleTable();
                 drawCurve();
+                applyAppVisibility();
             }
 
             function initUi() {
@@ -8774,6 +9260,17 @@
                     let path = ele.getAttribute('field');
                     ele.addEventListener("input", (ev) => {
                         setConfigVal(path, ev.target.checked);
+                        if (path === "bypass") {
+                            fetch(`/set?bypass=${ev.target.checked ? "ON" : "OFF"}`)
+                                .then((resp) => {
+                                    if (!resp.ok)
+                                        throw new Error("HTTP " + resp.status);
+                                })
+                                .catch((err) => {
+                                    showToast("Error setting bypass:\n" + err.message, "error");
+                                    addRecentEvent("Bypass update failed");
+                                });
+                        }
                     });
                 });
 
@@ -8794,6 +9291,8 @@
 
                     ele.addEventListener("change", (ev) => {
                         setConfigVal(path, getElementValue(ev.target));
+                        if (path === "heating.$.roomsetpoint.source" || path === "boiler.dhwCtrlSource")
+                            applyAppVisibility();
 
                         const optsele = _("#" + ev.target.getAttribute("id-options"));
                         if (!optsele)
@@ -8854,7 +9353,8 @@
                 });
 
                 // Enable drag & drop for curve points
-                initCurveDrag();
+                if (!curveOnly)
+                    initCurveDrag();
                 updateUi();
 
                 // Must run after updateUi(): select change handlers write the control value back to config.
@@ -8972,6 +9472,8 @@
 
             function consumeStatusCache() {
                 _("#nocon").hidden = true;
+                updateBypassControl();
+                updateCurveChannelVisibility();
 
                 const titleVersion = _("#titleVersion");
                 if (titleVersion) {
@@ -9022,11 +9524,9 @@
 
                 applyAppVisibility();
 
-                // Two-way and consistent with applyAppVisibility()'s CH2 handling: show cooling
-                // only while the capability bit is positively confirmed. Assigning
-                // hidden unconditionally makes this self-healing instead of a
-                // one-way latch that can never be undone.
-                const coolingSupported = statuscache.slave?.slave_config_member?.cooling_config === true;
+                // Use effective support so an appliance profile can expose cooling controls.
+                const coolingSupported = statuscache.appliance?.coolingSupported
+                    ?? (statuscache.slave?.slave_config_member?.cooling_config === true);
                 __(".cool").forEach(ele => {
                     ele.hidden = !coolingSupported;
                 });
@@ -9097,9 +9597,9 @@
                                 )
                             );
                         }
-                        __("span", __("#bleSensors div.flexline")[i])[0].innerText = statuscache["BLE"][adr]["temp"] + " °C";
-                        __("span", __("#bleSensors div.flexline")[i])[1].innerText = statuscache["BLE"][adr]["rh"] + " %";
-                        __("span", __("#bleSensors div.flexline")[i])[2].innerText = statuscache["BLE"][adr]["bat"] + " %";
+                        __("span", __("#bleSensors div.flexline")[i])[0].innerText = (statuscache["BLE"][adr]["temp"] ?? "---") + " °C";
+                        __("span", __("#bleSensors div.flexline")[i])[1].innerText = (statuscache["BLE"][adr]["rh"] ?? "---") + " %";
+                        __("span", __("#bleSensors div.flexline")[i])[2].innerText = (statuscache["BLE"][adr]["bat"] ?? "---") + " %";
                         __("span", __("#bleSensors div.flexline")[i])[3].innerText = statuscache["BLE"][adr]["rssi"] + " dBm";
                         i++;
                     }
@@ -9229,7 +9729,7 @@
                             Object.assign(config, restoredConfig);
                             updateUi();
                         } catch (error) {
-                            showToast("Invalid JSON file: " + error.message, "error", 5000);
+                            showToast("Invalid JSON file: " + error.message, "error");
                         }
                     };
                     reader.readAsText(file);
@@ -9289,7 +9789,7 @@
                         progressText.innerHTML = "Error: HTTP " + xhrDownload.status;
                         _("#btn_update").disabled = false;
                         _("#firmware_file").disabled = false;
-                        showToast("Firmware update failed:\nHTTP " + xhrDownload.status, "error", 5000);
+                        showToast("Firmware update failed:\nHTTP " + xhrDownload.status, "error");
                         addRecentEvent("Firmware update failed");
                         return;
                     }
@@ -9297,7 +9797,7 @@
                     _("#firmware_file").value = "";
                     progressBar.value = 100;
                     progressText.innerHTML = "Download successful. Rebooting...";
-                    showToast("Firmware uploaded successfully. Device is rebooting...", "success", 4000);
+                    showToast("Firmware uploaded successfully. Device is rebooting...", "success");
                     addRecentEvent("Firmware update uploaded");
                     setTimeout(() => {
                         location.reload();
@@ -9318,7 +9818,7 @@
                     progressText.innerHTML = "Error: " + xhrDownload.status;
                     _("#btn_update").disabled = false;
                     _("#firmware_file").disabled = false;
-                    showToast("Firmware update failed:\nnetwork request failed", "error", 5000);
+                    showToast("Firmware update failed:\nnetwork request failed", "error");
                     addRecentEvent("Firmware update failed");
                 };
 
@@ -9370,7 +9870,8 @@
                     websocket.close();
                 }
             }
-            connectWS();
+            if (!curveOnly)
+                connectWS();
         };
     </script>
 </body>

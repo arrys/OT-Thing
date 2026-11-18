@@ -4,43 +4,42 @@
 
 FlameStats flameStats;
 
-void FlameStats::set(const bool flame) {
-    if (currentFlame != flame) {
-        if (lastLoop == 0) {
-            // this is first flame on within 1st minute
-            memset(on.buf, 60, sizeof(on.buf));
-            on.sum = BUFSIZE_MINUTES * 60UL;
-        }
+bool FlameStats::currentFlame {false};
 
-        if (flame) {
-            cycles.current++;
-            offTimes.current = (millis() - lastEdge) / 1000;
-            if ((lastEdge > 0) && !offTimesInit) {
-                // this is first flame on after 1st flame off, initialize off times buffer
-                for (int i=0; i<BUFSIZE_CYCLES; i++)
-                    offTimes.buf[i] = offTimes.current;
-                offTimes.sum = offTimes.current * BUFSIZE_CYCLES;
-                offTimesInit = true;
-            }
-            offTimes.update(idxCycles);
-        }
-        else {
-            onTimes.current = (millis() - lastEdge) / 1000;
-            if ((lastEdge > 0) && !onTimesInit) {
-                // this is first flame off after 1st flame on, initialize on times buffer
-                for (int i=0; i<BUFSIZE_CYCLES; i++)
-                    onTimes.buf[i] = onTimes.current;
-                onTimes.sum = onTimes.current * BUFSIZE_CYCLES;
-                onTimesInit = true;
-            }
-            onTimes.update(idxCycles);
-            idxCycles = (idxCycles + 1) % BUFSIZE_CYCLES;
-        }
-        
-        update();
-        lastEdge = millis();
-        currentFlame = flame;
+void FlameStats::flameChange(const bool flame) {
+    if (lastLoop == 0) {
+        // this is first flame on within 1st minute
+        memset(on.buf, 60, sizeof(on.buf));
+        on.sum = BUFSIZE_MINUTES * 60UL;
     }
+
+    if (flame) {
+        cycles.current++;
+        offTimes.current = (millis() - lastEdge) / 1000;
+        if ((lastEdge > 0) && !offTimesInit) {
+            // this is first flame on after 1st flame off, initialize off times buffer
+            for (int i=0; i<BUFSIZE_CYCLES; i++)
+                offTimes.buf[i] = offTimes.current;
+            offTimes.sum = offTimes.current * BUFSIZE_CYCLES;
+            offTimesInit = true;
+        }
+        offTimes.update(idxCycles);
+    }
+    else {
+        onTimes.current = (millis() - lastEdge) / 1000;
+        if ((lastEdge > 0) && !onTimesInit) {
+            // this is first flame off after 1st flame on, initialize on times buffer
+            for (int i=0; i<BUFSIZE_CYCLES; i++)
+                onTimes.buf[i] = onTimes.current;
+            onTimes.sum = onTimes.current * BUFSIZE_CYCLES;
+            onTimesInit = true;
+        }
+        onTimes.update(idxCycles);
+        idxCycles = (idxCycles + 1) % BUFSIZE_CYCLES;
+    }
+
+    update();
+    lastEdge = millis();
 }
 
 void FlameStats::update() {
@@ -55,7 +54,7 @@ void FlameStats::update() {
 }
 
 double FlameStats::secToMin(const uint32_t sec) const {
-    return round(sec * 10.0 / 60.0) / 10.0;
+    return round10(sec / 60.0);
 }
 
 uint8_t FlameStats::getDuty() const {
@@ -63,7 +62,7 @@ uint8_t FlameStats::getDuty() const {
 }
 
 double FlameStats::getFreq() const {
-    return round(cycles.sum / (BUFSIZE_MINUTES / 60.0) * 10) / 10.0;
+    return round10(cycles.sum / (BUFSIZE_MINUTES / 60.0));
 }
 
 /*
@@ -75,10 +74,18 @@ int FlameStats::getCurrentOnTime() const {
     return (millis() - lastEdge) / 1000;
 }
 
+/*
+ * @brief return current off-time / seconds, 0 if flame is on
+ */
+int FlameStats::getCurrentOffTime() const {
+    if (currentFlame)
+        return 0;
+    return (millis() - lastEdge) / 1000;
+}
+
 /* 
  * @brief return average on-time over last x on/off cycles / minutes
  */
-
 double FlameStats::getOnTime() const {
     return secToMin(onTimes.sum / BUFSIZE_CYCLES);
 }
@@ -86,14 +93,11 @@ double FlameStats::getOnTime() const {
 /* 
  * @brief return average off-time over last x on/off cycles / minutes
  */
-
 double FlameStats::getOffTime() const {
     return secToMin(offTimes.sum / BUFSIZE_CYCLES);
 }
 
 void FlameStats::loop() {
-    set(otcontrol.getFlame());
-
     if (millis() >= lastLoop + 60000) {
         update();
 
@@ -122,8 +126,16 @@ void FlameStats::writeJson(JsonObject &obj) const {
         double lasttOnTime = onTimes.buf[(idxCycles + BUFSIZE_CYCLES - 1) % BUFSIZE_CYCLES];
         fs[FPSTR(STR_STATKEY_FLAMESTATS_LASTONTIME)] = secToMin(lasttOnTime);
     }
-    if (offTimesInit)
+
+    if (offTimesInit) {
         fs[FPSTR(STR_STATKEY_FLAMESTATS_OFFTIME)] = getOffTime();
+        const uint8_t lastOffIdx = (idxCycles + BUFSIZE_CYCLES - (currentFlame ? 0 : 1)) % BUFSIZE_CYCLES;
+        double lastOffTime = offTimes.buf[lastOffIdx];
+        fs[FPSTR(STR_STATKEY_FLAMESTATS_LASTOFFTIME)] = secToMin(lastOffTime);
+    }
+
     if (currentFlame)
         fs[FPSTR(STR_STATKEY_FLAMESTATS_CURRENTONTIME)] = secToMin(getCurrentOnTime());
+    else
+        fs[FPSTR(STR_STATKEY_FLAMESTATS_CURRENTOFFTIME)] = secToMin(getCurrentOffTime());
 }

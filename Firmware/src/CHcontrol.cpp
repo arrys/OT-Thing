@@ -73,8 +73,8 @@ void CHcontrol::getJson(JsonObject &obj) {
     if (modeStr != nullptr)
         obj[FPSTR(STR_STATKEY_CTRLMODE)] = FPSTR(modeStr);
 
-    obj[FPSTR(STR_STATKEY_ROOMCOMPINTEGRATOR)] = round(roomComp.integState * 10) / 10.0;
-    obj[FPSTR(STR_STATKEY_RETURNLIMITINTEGRATOR)] = round(retLimit.integState * 10) / 10.0;
+    obj[FPSTR(STR_STATKEY_ROOMCOMPINTEGRATOR)] = round(roomComp.integState * 100) / 100.0;
+    obj[FPSTR(STR_STATKEY_RETURNLIMITINTEGRATOR)] = round(retLimit.integState * 100) / 100.0;
     obj[FPSTR(STR_STATKEY_FLOWMIN)] = flowMin;
 
     switch (mode) {
@@ -101,16 +101,20 @@ void CHcontrol::getJson(JsonObject &obj) {
     jSuspended[F("outside")] = outSuspended;
     obj[FPSTR(STR_STATKEY_SUSPENDED)] = roomSuspended || minSuspended || outSuspended;
 
-    double d;
-    if (roomSetPoint[channel].get(d))
-        obj[FPSTR(STR_STATKEY_ROOMSETPOINT)] = d;
+    double rsp, rt;
+    if (roomSetPoint[channel].get(rsp))
+        obj[FPSTR(STR_STATKEY_ROOMSETPOINT)] = rsp;
         
-    if (roomTemp[channel].get(d))
-        obj[FPSTR(STR_STATKEY_ROOMTEMP)] = d;
+    if (roomTemp[channel].get(rt))
+        obj[FPSTR(STR_STATKEY_ROOMTEMP)] = rt;
 
+    if (roomSetPoint[channel].get(rsp) && roomTemp[channel].get(rt))
+        obj[FPSTR(STR_STATKEY_PIERROR)] = ((rsp - rt) * 10) / 10.0;
+
+    double d;
     if (returnTemp[channel].get(d)) {
         obj[F("returnTemp")] = d;
-        obj[F("reduction")] = round(retLimit.reduction * 10) / 10.0;
+        obj[F("reduction")] = round10(retLimit.reduction);
     }
 
     // calculate roomaction
@@ -129,11 +133,17 @@ void CHcontrol::getJson(JsonObject &obj) {
         turboObj[F("shift")] = turbo.shift;
         turboObj[F("duration")] = (uint32_t) ((turbo.endTime - time(nullptr) + 59) / 60);
     }
+
+    if (flowStats.init) {
+        JsonObject jfs = obj[F("flowStats")].to<JsonObject>();
+        jfs[F("min")] = flowStats.min;
+        jfs[F("max")] = flowStats.max;
+    }
 }
 
 double CHcontrol::getFlow() {
-    if (devconfig.masterOvrdEnabled && ovrdTemp.active) {
-        // we are master/test, override value with roomunit value
+    if (masterOverrideTempActive()) {
+        // we are master, override value with roomunit value
         if (ovrdTemp.value <= 0)
             return 0;
         return ovrdTemp.value;
@@ -207,7 +217,7 @@ double CHcontrol::getFlow() {
         result += turbo.shift;
     
     clip(result, flowMin, curve.getFlowMax());
-    return round(result * 10) / 10.0;
+    return round10(result);
 }
 
 bool CHcontrol::getChOn() {
@@ -248,6 +258,19 @@ bool CHcontrol::getChActive() const {
     return OTValue::status->getChActive(channel);
 }
 
+bool CHcontrol::getCurrentFlow(double &d) const {
+    OTValueFloatTemp* ft = nullptr;
+    if (channel == 0)
+        ft = static_cast<OTValueFloatTemp*>(OTValue::getSlaveValue(OpenThermMessageID::Tboiler));
+    else
+        ft = static_cast<OTValueFloatTemp*>(OTValue::getSlaveValue(OpenThermMessageID::TflowCH2));
+    if (ft && ft->isSet()) {
+        d = ft->getValue();
+        return true;
+    }
+    return false;
+}
+
 void CHcontrol::setMode(const HADiscovery::ClimateMode mode) {
     this->mode = mode;
 }
@@ -255,6 +278,24 @@ void CHcontrol::setMode(const HADiscovery::ClimateMode mode) {
 void CHcontrol::setFlowTemp(const double temp, const Sensor::Source src) {
     flowTemp = temp;
     lastFlowTempSrc = src;
+}
+
+void CHcontrol::resetScheduler() {
+    schedule.reset();
+}
+
+bool CHcontrol::masterOverrideTempActive() const {
+    return devconfig.masterOvrdEnabled && ovrdTemp.active;
+}
+
+void CHcontrol::flameChange(const bool newFlame) {
+    double d;
+    if (getCurrentFlow(d)) {
+        if (newFlame)
+            flowStats.min = d;
+        else
+            flowStats.max = d;
+    }
 }
 
 void CHcontrol::setRoomComp(const HADiscovery::ClimateMode mode) {
@@ -280,13 +321,27 @@ bool CHcontrol::roomCompEnabled() const {
 }
 
 bool CHcontrol::suspendEnabled() const {
-    return config.roomSuspend.enabled || config.minSuspend;
+    return config.roomSuspend.enabled
+     || config.minSuspend
+     || (config.outsideSuspend.type != Config::OutsideSuspend::OUTSIDE_SUSPEND_DISABLED);
 }
 
 bool CHcontrol::loop() {
     double schedTemp;
     double rt, rsp;
     bool res = false;
+    double flow;
+
+    if (getCurrentFlow(flow)) {
+        if (!flowStats.init) {
+            flowStats.min = flow;
+            flowStats.max = flow;
+            flowStats.init = true;
+        }
+
+        flowStats.min = std::min(flowStats.min, flow);
+        flowStats.max = std::max(flowStats.max, flow);
+    }
 
     if (schedule.getSetpoint(schedTemp)) {
         roomSetPoint[channel].set(schedTemp, Sensor::SOURCE_NA);
@@ -312,7 +367,12 @@ bool CHcontrol::loop() {
 
 void CHcontrol::loopRoomComp() {
     double rt, rsp; // roomtemp, roomsetpoint
-    
+
+    // evaluate before resetting deltaT: getChOn() -> getFlow() includes deltaT and
+    // updates minSuspended; with deltaT = 0 it would judge the bare heating curve
+    // and release a min. flow suspension that should still hold
+    const bool chOn = getChOn();
+
     roomComp.deltaT = 0;
 
     if (!roomTemp[channel].get(rt) || !roomSetPoint[channel].get(rsp))
@@ -336,7 +396,7 @@ void CHcontrol::loopRoomComp() {
     // integral part of PI controller
     roomComp.integState += rsp - roomComp.rspPrev;
     roomComp.rspPrev = rsp;
-    if (getChOn()) {
+    if (chOn) {
         if (e > 0)
             roomComp.integState += config.roomComp.i * e * PI_INTERVAL / 3600.0; // Ki * e * ts, ts = 30 s
         else
@@ -411,8 +471,7 @@ bool CHcontrol::sendDiscoveries(const bool en) {
     };
 
     String str = replace(PSTR("flow temperature #"), channel + 1, 1);
-    Mqtt::MqttTopic tp = topic(Mqtt::TOPIC_CHSETTEMP1, channel);
-    haDisc.createClima(str, Mqtt::getTopicString(tp), mqtt.getCmdTopic(tp));
+    haDisc.createClima(str, topic(Mqtt::TOPIC_CHSETTEMP1, channel));
     haDisc.setMinMaxTemp(20, getFlowMax(), 0.5);
     haDisc.setCurrentTemperatureTemplate(mqtt.getValueTemplate(Mqtt::VALTMPL_SLAVE, PSTR("flow_t#"), channel + 1, 1));
     haDisc.setInitial(35);
@@ -422,13 +481,12 @@ bool CHcontrol::sendDiscoveries(const bool en) {
     haDisc.setActionTemplate(mqtt.getValueTemplate(Mqtt::VALTMPL_HEATING_CIRCUIT, STR_STATKEY_ACTION, channel));
     haDisc.setOptimistic(true);
     haDisc.setIcon(F("mdi:heating-coil"));
-    haDisc.setRetain(true);
+    haDisc.setSlaveAvailability();
     if (!haDisc.publish(en))
         return false;
 
     str = replace(PSTR("room temperature #"), channel + 1, 1);
-    tp = topic(Mqtt::TOPIC_ROOMSETPOINT1, channel);
-    haDisc.createClima(str, Mqtt::getTopicString(tp), mqtt.getCmdTopic(tp));
+    haDisc.createClima(str, topic(Mqtt::TOPIC_ROOMSETPOINT1, channel));
     haDisc.setMinMaxTemp(10, 30, 0.5);
     haDisc.setCurrentTemperatureTemplate(mqtt.getValueTemplate(Mqtt::VALTMPL_HEATING_CIRCUIT, STR_STATKEY_ROOMTEMP, channel));
     haDisc.setModeCommandTopic(mqtt.getCmdTopic(topic(Mqtt::TOPIC_ROOMMODE1, channel)));
@@ -437,78 +495,76 @@ bool CHcontrol::sendDiscoveries(const bool en) {
     haDisc.setTemperatureStateTemplate(mqtt.getValueTemplate(Mqtt::VALTMPL_HEATING_CIRCUIT, STR_STATKEY_ROOMSETPOINT, channel));
     haDisc.setActionTemplate(mqtt.getValueTemplate(Mqtt::VALTMPL_HEATING_CIRCUIT, STR_STATKEY_ROOMACTION, channel));
     haDisc.setOptimistic(true);
-    haDisc.setRetain(true);
     haDisc.setModes(0x00);
+    haDisc.setSlaveAvailability();
     if (!haDisc.publish(roomSetPoint[channel].isMqttSource() && en))
         return false;
 
     str = replace(PSTR("room setpoint #"), channel + 1, 1);
-    tp = topic(Mqtt::TOPIC_ROOMSETPOINT1, channel);
-    haDisc.createTempSensor(str, Mqtt::getTopicString(tp));
-    haDisc.setValueTemplate(mqtt.getValueTemplate(Mqtt::VALTMPL_HEATING_CIRCUIT, STR_STATKEY_ROOMSETPOINT, channel));
-    if (!haDisc.publish(en))
+    haDisc.createTempSensor(str, topic(Mqtt::TOPIC_ROOMSETPOINT1, channel));
+    haDisc.setSlaveAvailability();
+    if (!haDisc.publish(en, Mqtt::VALTMPL_HEATING_CIRCUIT, STR_STATKEY_ROOMSETPOINT, channel))
         return false;
 
     str = replace(PSTR("room temperature #"), channel + 1, 1);
-    tp = topic(Mqtt::TOPIC_ROOMTEMP1, channel);
-    haDisc.createNumber(str, Mqtt::getTopicString(tp), mqtt.getCmdTopic(tp));
+    haDisc.createNumber(str, topic(Mqtt::TOPIC_ROOMTEMP1, channel));
     haDisc.setDeviceClass(FPSTR(HA_DEVICE_CLASS_TEMPERATURE));
     haDisc.setUnit(FPSTR(HA_UNIT_CELSIUS));
-    haDisc.setValueTemplate(mqtt.getValueTemplate(Mqtt::VALTMPL_HEATING_CIRCUIT, STR_STATKEY_ROOMTEMP, channel));
     haDisc.setMinMax(0, 30, 0.1);
-    if (!haDisc.publish(roomSetPoint[channel].isMqttSource() && en))
+    haDisc.setSlaveAvailability();
+    if (!haDisc.publish(roomSetPoint[channel].isMqttSource() && en, Mqtt::VALTMPL_HEATING_CIRCUIT, STR_STATKEY_ROOMTEMP, channel))
         return false;
 
     str = replace(PSTR("room temperature #"), channel + 1, 1);
     String id = replace(PSTR("current_room_temp#"), channel + 1);
     haDisc.createTempSensor(str, id);
-    haDisc.setValueTemplate(mqtt.getValueTemplate(Mqtt::VALTMPL_HEATING_CIRCUIT, STR_STATKEY_ROOMTEMP, channel));
-    if (!haDisc.publish(en))
+    haDisc.setSlaveAvailability();
+    if (!haDisc.publish(en, Mqtt::VALTMPL_HEATING_CIRCUIT, STR_STATKEY_ROOMTEMP, channel))
         return false;
 
     str = replace(PSTR("roomcomp. integrator #"), channel + 1, 1);
     id = replace(PSTR("roomcomp_integ#"), channel + 1);
     haDisc.createSensor(str, id);
-    haDisc.setValueTemplate(mqtt.getValueTemplate(Mqtt::VALTMPL_HEATING_CIRCUIT, STR_STATKEY_ROOMCOMPINTEGRATOR, channel));
+    haDisc.setSlaveAvailability();
     haDisc.setUnit(FPSTR(HA_UNIT_KELVIN));
-    if (!haDisc.publish(en))
+    if (!haDisc.publish(en, Mqtt::VALTMPL_HEATING_CIRCUIT, STR_STATKEY_ROOMCOMPINTEGRATOR, channel))
         return false;
 
     str = replace(PSTR("ret. limit integrator #"), channel + 1, 1);
     id = replace(PSTR("retlimit_integ#"), channel + 1);
     haDisc.createSensor(str, id);
-    haDisc.setValueTemplate(mqtt.getValueTemplate(Mqtt::VALTMPL_HEATING_CIRCUIT, STR_STATKEY_RETURNLIMITINTEGRATOR, channel));
+    haDisc.setSlaveAvailability();
     haDisc.setUnit(FPSTR(HA_UNIT_KELVIN));
-    if (!haDisc.publish(en))
+    if (!haDisc.publish(en, Mqtt::VALTMPL_HEATING_CIRCUIT, STR_STATKEY_RETURNLIMITINTEGRATOR, channel))
         return false;
 
-    str = replace(PSTR("suspend CH #"), channel + 1, 1);
-    id = replace(PSTR("ch_susp#"), channel + 1, 1);
+    str = replace(PSTR("CH suspended #"), channel + 1, 1);
+    id = replace(PSTR("ch_susp#"), channel + 1);
     haDisc.createBinarySensor(str, id, "");
+    haDisc.setSlaveAvailability();
     haDisc.setValueTemplate(mqtt.getValueTemplateBool(Mqtt::VALTMPL_HEATING_CIRCUIT, STR_STATKEY_SUSPENDED, channel));
     if (!haDisc.publish(suspendEnabled() && en))
         return false;
 
     str = replace(PSTR("min. flow temperature #"), channel + 1, 1);
-    tp = topic(Mqtt::TOPIC_CHMINTEMP1, channel);
-    haDisc.createNumber(str, Mqtt::getTopicString(tp), mqtt.getCmdTopic(tp));
+    haDisc.createNumber(str, topic(Mqtt::TOPIC_CHMINTEMP1, channel));
     haDisc.setDeviceClass(FPSTR(HA_DEVICE_CLASS_TEMPERATURE));
     haDisc.setUnit(FPSTR(HA_UNIT_CELSIUS));
-    haDisc.setValueTemplate(mqtt.getValueTemplate(Mqtt::VALTMPL_HEATING_CIRCUIT, STR_STATKEY_FLOWMIN, channel));
     haDisc.setMinMax(10, 50, 1);
-    if (!haDisc.publish(en))
+    haDisc.setSlaveAvailability();
+    if (!haDisc.publish(en, Mqtt::VALTMPL_HEATING_CIRCUIT, STR_STATKEY_FLOWMIN, channel))
         return false;
 
     str = replace(PSTR("override CH on #"), channel + 1, 1);
-    tp = topic(Mqtt::TOPIC_OVERRIDECHON1, channel);
-    haDisc.createSwitch(str, tp);
+    haDisc.createSwitch(str, topic(Mqtt::TOPIC_OVERRIDECHON1, channel));
+    haDisc.setSlaveAvailability();
     haDisc.setValueTemplate(mqtt.getValueTemplateBool(Mqtt::VALTMPL_HEATING_CIRCUIT, STR_STATKEY_OVERRIDE_ON, channel));
     if (!haDisc.publish(otcontrol.getOverrideEnabled() && en))
         return false;
 
     str = replace(PSTR("override CH flow #"), channel + 1, 1);
-    tp = topic(Mqtt::TOPIC_OVERRIDECHFLOW1, channel);
-    haDisc.createSwitch(str, tp);
+    haDisc.createSwitch(str, topic(Mqtt::TOPIC_OVERRIDECHFLOW1, channel));
+    haDisc.setSlaveAvailability();
     haDisc.setValueTemplate(mqtt.getValueTemplateBool(Mqtt::VALTMPL_HEATING_CIRCUIT, STR_STATKEY_OVERRIDE_TEMP, channel));
     if (!haDisc.publish(otcontrol.getOverrideEnabled() && en))
         return false;

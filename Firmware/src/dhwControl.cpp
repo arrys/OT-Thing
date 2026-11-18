@@ -16,7 +16,7 @@ void DHWControl::setConfig(JsonObject &obj) {
     setpoint = obj[F("dhwTemperature")] | 45;
     ctrlSource = (CtrlSource) (obj[F("dhwCtrlSource")] | SOURCE_AUTO);
     schedule.setConfig(obj[F("dhwSchedule")]);
-    setpointRUReadback = 0; // in order to force roomunit to send setpoint
+    setpointRUReadback = setpoint; // in order to force roomunit to send setpoint
     setDhwRequest.force();
 }
 
@@ -99,7 +99,7 @@ double DHWControl::getSetpointRU() const {
 }
 
 bool DHWControl::sendDiscoveries(const bool en) {
-    haDisc.createClima(F("DHW"), Mqtt::getTopicString(Mqtt::TOPIC_DHWSETTEMP), mqtt.getCmdTopic(Mqtt::TOPIC_DHWSETTEMP));
+    haDisc.createClima(F("DHW"), Mqtt::TOPIC_DHWSETTEMP);
     haDisc.setMinMaxTemp(5, 65, 1);
     haDisc.setCurrentTemperatureTemplate(mqtt.getValueTemplate(Mqtt::VALTMPL_SLAVE, getOTname(OpenThermMessageID::Tdhw)));
     haDisc.setInitial(45);
@@ -109,15 +109,20 @@ bool DHWControl::sendDiscoveries(const bool en) {
     haDisc.setActionTemplate(mqtt.getValueTemplate(Mqtt::VALTMPL_DHW, STR_STATKEY_ACTION));
     haDisc.setOptimistic(true);
     haDisc.setIcon(F("mdi:water-heater"));
-    haDisc.setRetain(true);
     haDisc.setModes(0x03);
+    haDisc.setSlaveAvailability();
     if (!haDisc.publish(en))
         return false;
 
     haDisc.createSwitch(F("DHW blocking"), Mqtt::TOPIC_DHWBLOCKING);
     haDisc.setValueTemplate(mqtt.getValueTemplateBool(Mqtt::VALTMPL_ROOT, STR_STATKEY_DHWBLOCKING));
+    haDisc.setSlaveAvailability();
     if (!haDisc.publish(en))
         return false;
 
     return true;
+}
+
+void DHWControl::resetScheduler() {
+    schedule.reset();
 }

@@ -9,6 +9,7 @@
 #include "dhwControl.h"
 #include "vent.h"
 #include "flamestats.h"
+#include "otvalues.h"
 
 const uint8_t NUM_HEATCIRCUITS = 2;
 
@@ -36,6 +37,8 @@ public:
     friend void IRAM_ATTR handleTimerIrqMaster();
     friend void IRAM_ATTR handleTimerIrqSlave();
     friend class OTValue;
+    std::map<OpenThermMessageID, uint16_t> extraValues;
+    std::map<OpenThermMessageID, uint16_t>::iterator extraIterator {extraValues.begin()};
 private:
     void OnRxMaster(const unsigned long msg, const OpenThermResponseStatus status);
     void OnRxSlave(const unsigned long msg, const OpenThermResponseStatus status);
@@ -46,13 +49,13 @@ private:
     unsigned long buildBrandResponse(const OpenThermMessageID id, const String &str, const uint8_t idx);
     bool sendChDiscoveries(const uint8_t ch, const bool en);
     bool isMaster() const;
+    bool hasSlave() const;
     void sendResponse(const unsigned long msg, const char source = 0);
     unsigned long lastBoilerStatus;
     enum OTMode: int8_t {
-        OTMODE_BYPASS = 0,
         OTMODE_MASTER = 1,
         OTMODE_REPEATER = 2,
-        OTMODE_LOOPBACKTEST = 4
+        OTMODE_MASTER_SLAVE = 3
     } otMode;
     void setOTMode(const OTMode mode);
     enum SlaveApplication: uint8_t {
@@ -67,10 +70,9 @@ private:
     struct {
         bool otc;
         double chOffTemp;
-        // Some heat pumps can cool but leave slave-config bit 2 (cooling config)
-        // clear, so the capability cannot be trusted on its own. Set from config
-        // to assume cooling support for such appliances.
-        bool assumeCooling {false};
+        enum ApplianceProfile { PROFILE_DEFAULT, PROFILE_BLW_MONO_AWHP_11_TR } profile {PROFILE_DEFAULT};
+        bool ch2AlwaysOn;
+        bool useChOffTemp;
     } boilerConfig;
     struct {
         uint8_t maxModulation;
@@ -81,6 +83,8 @@ private:
     } boilerCtrl;
     FlameStats flameStats;
     bool discFlag {true};
+    OpenThermMessageID lastMsgId;
+    uint16_t id_scan {256};
     OTWRSetBoilerTemp setBoilerRequest[NUM_HEATCIRCUITS];
     OTWRMasterConfigMember setMasterConfigMember;
     OTWRSetRoomTemp setRoomTemp[NUM_HEATCIRCUITS];
@@ -101,20 +105,20 @@ private:
         uint32_t invalidCount;
         unsigned long lastRx; // millis
         unsigned long lastTx; // millis
-        unsigned long lastTxMsg;
         SemaphoreHandle_t mutex;
         bool sendRequest(const char source, const unsigned long msg);
         void resetCounters();
         void onReceive(const char source, const unsigned long msg);
         void sendResponse(const char source,const unsigned long msg);
+        bool isConnected() const;
+        void writeJson(JsonObject &obj) const;
     } master, slave;
-    bool enableSlave {false};
     bool bypass {false};
     uint16_t statusReqOvl {0}; // will be or'ed to status request as this is needed by some boilers
     bool init {false};
     bool noDhwSet;
+    std::vector<OpenThermMessageID> suppressedMessages;
 public:
-    std::map<OpenThermMessageID, uint16_t> masterTestValues;
     DHWControl dhwControl;
     VentControl ventCtrl;
     OTControl();
@@ -131,21 +135,15 @@ public:
     void setCoolingCtrl(const int ctrl);
     // Re-read the slave capability words on the next poll cycle.
     //
-    // Both slave-config values are queried with interval 0, i.e. once, the first
-    // time a reply arrives (see OTValue::process). That is fine for a fixed
-    // capability but wrong for appliances whose reported capability depends on
-    // their current mode or the season: a heat pump that only advertises cooling
-    // while it is in cooling mode would be latched as "no cooling" until a
-    // reboot. unset() clears setFlag so process() asks again; clearing discFlag
-    // makes discovery re-run so Home Assistant entities follow the new answer.
+    // The heat/cool config is also polled every 30 seconds; ventilation config
+    // is normally read once. Clear setFlag so a manual request invalidates the
+    // displayed report until a fresh reply arrives, and refresh HA discovery.
     //
     // The re-read happens asynchronously in the main loop, so callers should
     // re-read /status rather than expect a fresh value in the same call.
     void repollCapabilities();
-    // Public accessor: hasCooling() lives in a class derived from OTValue, and
-    // friendship granted to OTValue is not inherited, so it cannot read
-    // boilerConfig directly.
-    bool isCoolingAssumed() const;
+    // Profiles override effective capabilities without changing appliance reports.
+    bool isCoolingForced() const;
     bool sendDiscovery();
     bool sendCapDiscoveries();
     void forceFlowCalc(const uint8_t channel);
@@ -161,6 +159,11 @@ public:
     bool getOverrideEnabled() const;
     void setTurboShift(const double shift, const uint8_t channel);
     void setTurboDuration(const uint32_t duration, const uint8_t channel);
+    bool masterConnected() const;
+    bool slaveConnected() const;
+    void setOtValue(OTValue *otval, const OpenThermMessageType mt, const uint16_t data);
+    void resetScheduler(const uint8_t channel);
+    void startScanIds();
 };
 
 extern OTControl otcontrol;

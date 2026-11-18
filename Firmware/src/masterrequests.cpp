@@ -1,5 +1,6 @@
 #include "masterrequests.h"
 #include "otcontrol.h"
+#include "otvalues.h"
 
 using enum OpenThermMessageID;
 
@@ -34,7 +35,10 @@ void OTWriteRequest::force() {
 OTWriteRequest::operator bool() {
     if (interval == 0)
         return (nextMillis == 0);
-        
+
+    const auto val = OTValue::getMasterValue(id);
+    if (val && !val->isEnabled())
+        return false;
     return (millis() > nextMillis);
 }
 
@@ -47,6 +51,12 @@ OTWRSetBoilerTemp::OTWRSetBoilerTemp(const uint8_t ch):
         OTWriteRequest(OpenThermMessageID::TSet, 10) {
     if (ch == 1)
         id = OpenThermMessageID::TsetCH2;
+}
+
+void OTWRSetBoilerTemp::sendFloat(const double f) {
+    OTWriteRequest::sendFloat(f);
+    //int16_t tmp = round(f);
+    //send(tmp << 8);
 }
 
 OTWRMasterConfigMember::OTWRMasterConfigMember():

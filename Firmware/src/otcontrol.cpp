@@ -1,7 +1,6 @@
 #include <WiFi.h>
 #include "otcontrol.h"
 #include "auxInput.h"
-#include "otvalues.h"
 #include "command.h"
 #include "HADiscLocal.h"
 #include "mqtt.h"
@@ -37,61 +36,6 @@ static double clipOt(const double v, const double lo, const double hi) {
 static double otFloat(const uint32_t msg, const double lo, const double hi) {
     return clipOt(OpenTherm::getFloat(msg), lo, hi);
 }
-
-// Testdata for local OT slave, can be read by a connected master
-struct OTTestItem loopbackTestData[51] = {
-    {Status,                    0x0000}, // no flags set
-    {SConfigSMemberIDcode,      nib(1<<0 | 1<<2 | 1<<5, 1)}, // DHW, cooling, CH2 present, Member ID 1
-    {SConfigSMemberIDCodeVentilationHeatRecovery, nib(1<<0 | 1<<1 | 1<<2, 1)}, // heat recovery, bypass present, variable speed control present, Member ID 1
-    {ASFflags,                  0x0000}, // no error flags, oem error code 0
-    {RBPflags,                  0x0101},
-    {TrOverride,                0},
-    {MaxCapacityMinModLevel,    nib(20, 5)}, // 20 kW / 5 %
-    {RelModLevel,               floatToOT(33.3)},
-    {CHPressure,                floatToOT(1.25)},
-    {DHWFlowRate,               floatToOT(2.4)},
-    {Tboiler,                   floatToOT(48.5)},
-    {Tdhw,                      floatToOT(37.5)},
-    {Toutside,                  floatToOT(3.5)},
-    {Tret,                      floatToOT(41.7)},
-    {TflowCH2,                  floatToOT(48.6)},
-    {Tdhw2,                     floatToOT(37.6)},
-    {Texhaust,                  90},
-    {TrOverride2,               0},
-    {TdhwSetUBTdhwSetLB,        nib(60, 40)}, // 60 °C upper bound, 40 °C lower bound
-    {MaxTSetUBMaxTSetLB,        nib(60, 25)}, // 60 °C upper bound, 20 °C lower bound
-    {PowerCycles,               159},
-    {SuccessfulBurnerStarts,    9999},
-    {CHPumpStarts,              7777},
-    {DHWPumpValveStarts,        5544},
-    {DHWBurnerStarts,           9955},
-    {BurnerOperationHours,      8888},
-    {CHPumpOperationHours,      6666},
-    {DHWPumpValveOperationHours,5555},
-    {DHWBurnerOperationHours,   2222},
-    {OpenThermVersionSlave,     nib(2, 2)},
-    {SlaveVersion,              nib(4, 4)},
-    {StatusVentilationHeatRecovery, 0x001E},
-    {RelVentLevel,              55}, // relative ventilation 0..100 %
-    {RHexhaust,                 45},
-    {CO2exhaust,                1450}, // PPM
-    {Tsi,                       floatToOT(22.1)},
-    {Tso,                       floatToOT(22.2)},
-    {Tei,                       floatToOT(22.3)},
-    {Teo,                       floatToOT(22.1)},
-    {RPMexhaust,                2300},
-    {RPMsupply,                 2400},
-    {ASFflagsOEMfaultCodeVentilationHeatRecovery,   0x0F33},
-    {OpenThermVersionVentilationHeatRecovery,       0x0105},
-    {VentilationHeatRecoveryVersion,                0x0107},
-    {RemoteOverrideFunction,    0x0000},
-    {UnsuccessfulBurnerStarts,  19},
-    {FlameSignalTooLowNumber,   4},
-    {OEMDiagnosticCode,         123},
-    {TboilerHeatExchanger,      floatToOT(48.5)},
-    {BoilerFanSpeedSetpointAndActual, nib(20, 21)},
-    {FlameCurrent,              floatToOT(96.8)},
-};
 
 class SemMaster {
 private:
@@ -159,7 +103,6 @@ bool OTControl::OTInterface::sendRequest(const char source, const unsigned long 
             command.sendOtEvent(source, msg);
         txCount++;
         lastTx = millis();
-        lastTxMsg = msg;
     }
 
     return sent;
@@ -186,10 +129,9 @@ void OTControl::OTInterface::sendResponse(const char source, const unsigned long
         if (hal.sendResponse(msg)) {
             if (source)
                 command.sendOtEvent(source, msg);
-        
+
             txCount++;
             lastTx = millis();
-            lastTxMsg = msg;
             break;
         }
         if (millis() - temp > 300)
@@ -200,9 +142,19 @@ void OTControl::OTInterface::sendResponse(const char source, const unsigned long
     }
 }
 
+bool OTControl::OTInterface::isConnected() const {
+    return millis() - lastRx < 5000; // consider connected if received a message within the last 5 seconds
+}
+
+void OTControl::OTInterface::writeJson(JsonObject &obj) const {
+    obj["connected"] = isConnected();
+    obj[FPSTR(STR_STATKEY_TXCOUNT)] = txCount;
+    obj[FPSTR(STR_STATKEY_RXCOUNT)] = rxCount;
+}
+
 OTControl::OTControl():
         lastBoilerStatus(0),
-        otMode(OTMODE_LOOPBACKTEST),
+        otMode(OTMODE_MASTER_SLAVE),
         slaveApp(SLAVEAPP_HEATCOOL),
         chcontrol{CHcontrol(0), CHcontrol(1)},
         setBoilerRequest{OTWRSetBoilerTemp(0), OTWRSetBoilerTemp(1)},
@@ -217,14 +169,14 @@ void OTControl::begin() {
     pinMode(GPIO_OTGREEN_LED, OUTPUT);
     pinMode(GPIO_STEPUP_ENABLE, OUTPUT); // +24V enable for room unit (OT slave)
     pinMode(GPIO_BYPASS_RELAY, OUTPUT); // relay
-    
+
     setLedOTGreen(false);
     setLedOTRed(false);
 
     master.hal.begin(handleIrqMaster, otCbMaster);
     slave.hal.begin(handleIrqSlave, otCbSlave);
 
-    setOTMode(OTMODE_LOOPBACKTEST);
+    setOTMode(OTMODE_MASTER_SLAVE);
 }
 
 void OTControl::masterPinIrq() {
@@ -234,7 +186,7 @@ void OTControl::masterPinIrq() {
         setLedOTGreen(state);
     else
         setLedOTRed(state);
-    
+
     master.hal.handleInterrupt();
 }
 
@@ -249,7 +201,7 @@ uint16_t OTControl::tmpToData(const double tmpf) {
         return 100<<8;
     if (tmpf < -100)
         return - (int) (100<<8);
-    
+
     return (int16_t) (tmpf * 256);
 }
 
@@ -257,21 +209,24 @@ void OTControl::setOTMode(const OTMode mode) {
     otMode = mode;
 
     // set bypass relay
-    digitalWrite(GPIO_BYPASS_RELAY, (mode != OTMODE_BYPASS) && !bypass);
+    digitalWrite(GPIO_BYPASS_RELAY, !bypass);
 
     // set +24V stepup up
-    if (mode == OTMODE_LOOPBACKTEST)
-        enableSlave = true; // in loopback test mode we need to enable stepup for slave to work
-    digitalWrite(GPIO_STEPUP_ENABLE, enableSlave && !bypass);
+    bool slaveEn = (mode == OTMODE_MASTER_SLAVE) || (mode == OTMODE_REPEATER);
+    digitalWrite(GPIO_STEPUP_ENABLE, slaveEn && !bypass);
 
-    for (auto *valobj: slaveValues)
-        valobj->init(isMaster());
+    for (auto *valobj: slaveValues) {
+        const bool sup = std::find(suppressedMessages.begin(), suppressedMessages.end(), valobj->getId()) != suppressedMessages.end();
+        valobj->init(!sup && isMaster());
+    }
 
-    for (auto *valobj: masterValues)
-        valobj->init(false);
+    for (auto *valobj: masterValues) {
+        const bool sup = std::find(suppressedMessages.begin(), suppressedMessages.end(), valobj->getId()) != suppressedMessages.end();
+        valobj->init(!sup);
+    }
 
     for (auto *valobj: roomUnitValues)
-        valobj->init(false);
+        valobj->init(true);
 
     master.hal.setAlwaysReceive(mode == OTMODE_REPEATER);
 
@@ -281,12 +236,14 @@ void OTControl::setOTMode(const OTMode mode) {
 }
 
 bool OTControl::getOverrideEnabled() const {
-    return devconfig.masterOvrdEnabled || (otMode == OTMODE_REPEATER);
+    return (otMode == OTMODE_MASTER_SLAVE) || (otMode == OTMODE_REPEATER);
 }
 
 void OTControl::setBypass(const bool bypass) {
-    this->bypass = bypass;
-    setOTMode(otMode);
+    if (this->bypass != bypass) {
+        this->bypass = bypass;
+        setOTMode(otMode);
+    }
 }
 
 void OTControl::setSummerMode(const bool summerMode) {
@@ -301,11 +258,21 @@ bool OTControl::getFlame() const {
     return OTValue::status->getFlame();
 }
 
+// return weather a slave (e. g. boiler) is connected to OTthing's master interface
+bool OTControl::masterConnected() const {
+    return master.isConnected();
+}
+
+// return weather a master (e. g. roomunit) is connected to OTthing's slave interface
+bool OTControl::slaveConnected() const {
+    return slave.isConnected();
+}
+
 void OTControl::hwYield() {
     vTaskDelay(1);
     master.hal.process();
     slave.hal.process();
-    
+
     if (otMode == OTMODE_MASTER) {
         // in OTMASTER mode use OT LEDs as master TX & RX
         if (millis() > master.lastTx + 50)
@@ -319,12 +286,16 @@ void OTControl::loop() {
 
     hwYield();
 
+    const bool newFlame = getFlame();
+    if (newFlame != FlameStats::currentFlame)
+        flameStats.flameChange(newFlame);
+
     for (int ch=0; ch<NUM_HEATCIRCUITS; ch++) {
         if (!OTValue::slaveConfig->hasCh(ch))
             continue;
         bool force = chcontrol[ch].loop();
 
-        if (millis() > nextPiCtrl) {    
+        if (millis() > nextPiCtrl) {
             chcontrol[ch].loopRoomComp();
             chcontrol[ch].loopReturnLimit();
             force = true;
@@ -332,13 +303,18 @@ void OTControl::loop() {
 
         if (force)
             setBoilerRequest[ch].force();
+
+        if (newFlame != FlameStats::currentFlame)
+            chcontrol[ch].flameChange(newFlame);
     }
+    FlameStats::currentFlame = newFlame;
+
     if (millis() > nextPiCtrl)
         nextPiCtrl = millis() + PI_INTERVAL * 1000;
 
     if (OTValue::slaveConfig->hasDHW())
         dhwControl.loop();
-    
+
     if (!discFlag)
         discFlag = sendDiscovery();
 
@@ -348,25 +324,7 @@ void OTControl::loop() {
     if (!sem)
         return;
 
-    switch (otMode) {
-    case OTMODE_LOOPBACKTEST: {
-        for (int ch=0; ch<NUM_HEATCIRCUITS; ch++) {
-            if (!OTValue::slaveConfig->hasCh(ch))
-                continue;
-
-            if (setRoomTemp[ch]) {
-                setRoomTemp[ch].sendFloat(20.1 + ch);
-                return;
-            }
-            if (setRoomSetPoint[ch]) {
-                setRoomSetPoint[ch].sendFloat(21.3 + ch);
-                return;
-            }
-        }
-    }
-    [[fallthrough]];
-
-    case OTMODE_MASTER:
+    if (isMaster()) {
         if (setProdVersion) {
             setProdVersion.send(0x0100);
             return;
@@ -406,13 +364,16 @@ void OTControl::loop() {
                 if (!OTValue::slaveConfig->hasCh(ch))
                     continue;
                 if (setBoilerRequest[ch]) {
-                    double flow = chcontrol[ch].getChOn() ? chcontrol[ch].getFlow() : boilerConfig.chOffTemp;
+                    double flow = chcontrol[ch].getFlow();
+                    if (!chcontrol[ch].getChOn() && !chcontrol[ch].masterOverrideTempActive() && boilerConfig.useChOffTemp)
+                        flow = boilerConfig.chOffTemp;
+
                     setBoilerRequest[ch].sendFloat(flow);
                     return;
                 }
             }
 
-            if (OTValue::slaveConfig->hasDHW() && dhwControl.setDhwRequest &&!noDhwSet) {
+            if (OTValue::slaveConfig->hasDHW() && dhwControl.setDhwRequest && !noDhwSet) {
                 double tmp = dhwControl.getTemp();
                 dhwControl.setDhwRequest.sendFloat(tmp);
                 return;
@@ -448,9 +409,9 @@ void OTControl::loop() {
                 unsigned long req = OpenTherm::buildSetBoilerStatusRequest(
                     chcontrol[0].getChOn(),
                     dhwControl.getOn(),
-                    boilerCtrl.coolOn,
-                    boilerConfig.otc, 
-                    chcontrol[1].getChOn(),
+                    boilerCtrl.coolOn && OTValue::slaveConfig->hasCooling(),
+                    boilerConfig.otc,
+                    chcontrol[1].getChOn() || boilerConfig.ch2AlwaysOn,
                     boilerCtrl.summerMode,
                     boilerCtrl.dhwBlocking);
                 req |= statusReqOvl;
@@ -459,7 +420,7 @@ void OTControl::loop() {
                 if (sendRequest('T', req))
                     lastBoilerStatus = millis();
                 return;
-            }  
+            }
         }
 
         if (slaveApp == SLAVEAPP_VENT) {
@@ -468,21 +429,50 @@ void OTControl::loop() {
         }
 
         iSlaveVal = (iSlaveVal + 1) % ((sizeof(slaveValues) / sizeof(slaveValues[0])));
-        break;
 
-    default:
-        break;
+        if (id_scan < 256) {
+            OTValue *val = OTValue::getSlaveValue(static_cast<OpenThermMessageID>(id_scan));
+            if (val == nullptr)
+                val = OTValue::getMasterValue(static_cast<OpenThermMessageID>(id_scan));
+            while ((val != nullptr) && (id_scan < 256)) {
+                id_scan++;
+                val = OTValue::getSlaveValue(static_cast<OpenThermMessageID>(id_scan));
+                if (val == nullptr)
+                    val = OTValue::getMasterValue(static_cast<OpenThermMessageID>(id_scan));
+            }
+            if (id_scan < 256) {
+                uint32_t req = OpenTherm::buildRequest(OpenThermMessageType::READ, static_cast<OpenThermMessageID>(id_scan), 0);
+                sendRequest('T', req);
+                id_scan++;
+                return;
+            }
+        }
+
+        if (extraIterator != extraValues.end()) {
+            uint32_t req = OpenTherm::buildRequest(OpenThermMessageType::READ, extraIterator->first, 0);
+            sendRequest('T', req);
+            ++extraIterator;
+            return;
+        }
+        else
+            extraIterator = extraValues.begin();
     }
 }
 
 bool OTControl::isMaster() const {
-    return (otMode == OTMODE_MASTER) || (otMode == OTMODE_LOOPBACKTEST);
+    return (otMode == OTMODE_MASTER) || (otMode == OTMODE_MASTER_SLAVE);
+}
+
+bool OTControl::hasSlave() const {
+    return (otMode == OTMODE_REPEATER) || (otMode == OTMODE_MASTER_SLAVE);
 }
 
 bool OTControl::sendRequest(const char source, const unsigned long msg) {
     const bool sent = master.sendRequest(source, msg);
     // Only cache the value and light the TX LED when the frame really went out,
     // otherwise the cached master value and the LED claim data never sent.
+    if (sent)
+        lastMsgId = OpenTherm::getDataID(msg);
     if (sent && isMaster()) {
         OTValue *val = OTValue::getMasterValue(OpenTherm::getDataID(msg));
         if (val) {
@@ -504,13 +494,54 @@ void OTControl::sendResponse(const unsigned long msg, const char source) {
     }
 }
 
+void OTControl::setOtValue(OTValue *otval, const OpenThermMessageType mt, const uint16_t data) {
+    if (otval) {
+        otval->setValue(mt, data);
+        const OpenThermMessageID id = otval->getId();
+        if (otval->isDataMessage(mt) || (id == TrSet)) { // roomunit "RAM 786" sends TrSet as READ command (out of spec!)
+            const double d = OpenTherm::getFloat(data);
+            switch (id) {
+            case Toutside:
+                outsideTemp.set(clipOt(d, -50, 60), Sensor::SOURCE_OT);
+                break;
+            case Tret:
+                returnTemp[0].set(clipOt(d, 0, 100), Sensor::SOURCE_OT);
+                break;
+            case Tr:
+                roomTemp[0].set(clipOt(d, 0, 50), Sensor::SOURCE_OT);
+                break;
+            case TrSet:
+                roomSetPoint[0].set(clipOt(d, 5, 35), Sensor::SOURCE_OT);
+                break;
+            case TrCH2:
+                roomTemp[1].set(clipOt(d, 0, 50), Sensor::SOURCE_OT);
+                break;
+            case TrSetCH2:
+                roomSetPoint[1].set(clipOt(d, 5, 35), Sensor::SOURCE_OT);
+                break;
+            default:
+                break;
+            }
+        }
+    }
+}
+
+void OTControl::resetScheduler(const uint8_t channel) {
+    if (channel < NUM_HEATCIRCUITS)
+        chcontrol[channel].resetScheduler();
+}
+
+void OTControl::startScanIds() {
+    id_scan = 0;
+}
+
 void OTControl::OnRxMaster(const unsigned long msg, const OpenThermResponseStatus status) {
     if (status == OpenThermResponseStatus::TIMEOUT) {
         master.timeoutCount++;
         portal.textAll(F("RX master timeout"));
         return;
     }
-  
+
     // we received response from connected slave (boiler, ventilation, solar storage)
     auto id = OpenTherm::getDataID(msg);
     auto mt = OpenTherm::getMessageType(msg);
@@ -570,37 +601,20 @@ void OTControl::OnRxMaster(const unsigned long msg, const OpenThermResponseStatu
         return;
     }
 
-    if (otval) {
-        otval->setValue(mt, newMsg & 0xFFFF);
-        switch (mt) {
-        case OpenThermMessageType::READ_ACK:
-            switch (id) {
-            case Toutside:
-                outsideTemp.set(otFloat(msg, -50, 60), Sensor::SOURCE_OT);
-                break;
-            case Tr:
-                roomTemp[0].set(otFloat(msg, 0, 50), Sensor::SOURCE_OT);
-                break;
-            case TrCH2:
-                roomTemp[1].set(otFloat(msg, 0, 50), Sensor::SOURCE_OT);
-                break;
-            case Tret:
-                returnTemp[0].set(otFloat(msg, 0, 100), Sensor::SOURCE_OT);
-                break;
-            default:
-                break;
-            }
-            break;
+    if (isMaster() && (lastMsgId != id)) {
+        portal.textAll("ID mismatch!");
+        return;
+    }
 
-        default:
-            break;
+    if (otval)
+        setOtValue(otval, mt, newMsg & 0xFFFF);
+    else {
+        if (mt == OpenThermMessageType::READ_ACK) {
+            extraValues[id] = msg & 0xFFFF;
+            portal.textAll(F("no slave val!"));
         }
     }
 
-    if (!otval) {
-        if (mt == OpenThermMessageType::READ_ACK)
-            portal.textAll(F("no slave val!"));
-    }
     otval = OTValue::getMasterValue(id);
     if (otval)
         otval->setMsgResult(mt);
@@ -639,7 +653,8 @@ void OTControl::OnRxSlave(const unsigned long msg, const OpenThermResponseStatus
     }
 
     switch (otMode) {
-    case OTMODE_MASTER: {
+    case OTMODE_MASTER:
+    case OTMODE_MASTER_SLAVE: {
         unsigned long resp = OpenTherm::buildResponse(OpenThermMessageType::UNKNOWN_DATA_ID, id, 0x0000);
         slave.onReceive('S', msg);
         OTValue *otval = OTValue::getSlaveValue(id);
@@ -793,6 +808,7 @@ void OTControl::OnRxSlave(const unsigned long msg, const OpenThermResponseStatus
     case OTMODE_REPEATER: {
         // forward received request to boiler
         // data to boiler can be modified here
+        bool noForward = false;
         if (OTValue::isDataMessage(id, mt)) {
             switch (id) {
             case TSet:
@@ -807,7 +823,12 @@ void OTControl::OnRxSlave(const unsigned long msg, const OpenThermResponseStatus
 
             case TdhwSet:
                 dhwControl.setSetpointRU(otFloat(msg, 5, 80));
-                newMsg = OpenTherm::buildRequest(mt, id, OpenTherm::temperatureToData(dhwControl.getTemp()));
+                if (noDhwSet) {
+                    noForward = true;
+                    sendResponse(OpenTherm::buildResponse(OpenThermMessageType::WRITE_ACK, id, msg & 0xFFFF), 'P');
+                }
+                else
+                    newMsg = OpenTherm::buildRequest(mt, id, OpenTherm::temperatureToData(dhwControl.getTemp()));
                 break;
 
             case Status:
@@ -820,13 +841,13 @@ void OTControl::OnRxSlave(const unsigned long msg, const OpenThermResponseStatus
                             newMsg &= ~(1<<bit); // CHx disable
                     }
                 }
-                
+
                 dhwControl.setOnRU((msg & (1<<OTValueMasterStatus::BIT_DHW_ENABLE)) != 0);
                 if (dhwControl.getOn())
                     newMsg |= 1<<OTValueMasterStatus::BIT_DHW_ENABLE; // DHW enable
                 else
                     newMsg &= ~(1<<OTValueMasterStatus::BIT_DHW_ENABLE); // DHW disable
-                
+
                 newMsg = OpenTherm::buildRequest(OpenThermMessageType::READ_DATA, id, newMsg & 0xFFFF);
                 break;
 
@@ -835,111 +856,42 @@ void OTControl::OnRxSlave(const unsigned long msg, const OpenThermResponseStatus
             }
         }
 
-        slave.onReceive((msg == newMsg) ? 'T' : 'R', newMsg);
-        SemMaster sem(500);
-        if (sem)
-            master.sendRequest(0, newMsg);
-        break;
-    }
-
-    case OTMODE_LOOPBACKTEST: {
-        slave.onReceive('S', msg);
-        // we received a request from OT master
-        switch (mt) {
-        case OpenThermMessageType::WRITE_DATA: {
-            uint32_t reply = OpenTherm::buildResponse(OpenThermMessageType::WRITE_ACK, id, msg & 0xFFFF);
-            masterTestValues[id] = msg & 0xFFFF;
-            sendResponse(reply, 'P');
-            break;
-        }
-
-        case OpenThermMessageType::READ_DATA: {
-            uint32_t reply = OpenTherm::buildResponse(OpenThermMessageType::UNKNOWN_DATA_ID, id, msg & 0xFFFF);
-
-            switch (id) {
-            case Brand: {
-                String brand = PSTR(SLAVE_BRAND);
-                reply = buildBrandResponse(id, brand, msg >> 8);
-                break;
-            }
-
-            case BrandVersion: {
-                String brandVersion = PSTR(BUILD_VERSION);
-                reply = buildBrandResponse(id, brandVersion, msg >> 8);
-                break;
-            }
-
-            case BrandSerialNumber: {
-                String mac = WiFi.macAddress();
-                reply = buildBrandResponse(id, mac, msg >> 8);
-                break;
-            }
-
-            default:
-                for (unsigned int i = 0; i< sizeof(loopbackTestData) / sizeof(loopbackTestData[0]); i++) {
-                    if (loopbackTestData[i].id == id) {
-                        reply = OpenTherm::buildResponse(OpenThermMessageType::READ_ACK, id, loopbackTestData[i].value);
-                        break;
-                    }
-                }
-                break;
-            }
-
-            sendResponse(reply, 'P');
-            break;
-        }
-
-        default:
-            break;
+        if (!noForward) {
+            slave.onReceive((msg == newMsg) ? 'T' : 'R', newMsg);
+            SemMaster sem(500);
+            if (sem)
+                sendRequest(0, newMsg);
         }
         break;
     }
 
     default:
         break;
-    }   
-
-    if (OTValue::isDataMessage(id, mt) || (id == TrSet)) { // roomunit "RAM 786" sends TrSet as READ command (out of spec!)
-        double d = OpenTherm::getFloat(newMsg);
-        switch (id) {
-        case Tr:
-            roomTemp[0].set(clipOt(d, 0, 50), Sensor::SOURCE_OT);
-            break;
-        case TrSet:
-            roomSetPoint[0].set(clipOt(d, 5, 35), Sensor::SOURCE_OT);
-            break;
-        case TrCH2:
-            roomTemp[1].set(clipOt(d, 0, 50), Sensor::SOURCE_OT);
-            break;
-        case TrSetCH2:
-            roomSetPoint[1].set(clipOt(d, 5, 35), Sensor::SOURCE_OT);
-            break;
-        default:
-            break;
-        }
-
-        switch (otMode) {
-        case OTMODE_MASTER:
-        case OTMODE_LOOPBACKTEST: {
-            OTValue *otval = OTValue::getroomUnitValue(id);
-            if (otval)
-                otval->setValue(OpenThermMessageType::WRITE_DATA, msg & 0xFFFF);
-            break;
-        }
-        case OTMODE_REPEATER: {
-            OTValue *otval = OTValue::getMasterValue(id);
-            if (otval)
-                otval->setValue(OpenThermMessageType::WRITE_DATA, newMsg & 0xFFFF);
-
-            otval = OTValue::getroomUnitValue(id); // update room unit value with original message from roomunit
-            if (otval)
-                otval->setValue(OpenThermMessageType::WRITE_DATA, msg & 0xFFFF);
-            break;
-        }
-        default:
-            break;
-        }
     }
+
+    OTValue *otval = nullptr;
+    uint16_t data = msg & 0xFFFF;
+
+    switch (otMode) {
+    case OTMODE_MASTER:
+    case OTMODE_MASTER_SLAVE: {
+        otval = OTValue::getroomUnitValue(id);
+        break;
+    }
+    case OTMODE_REPEATER: {
+        otval = OTValue::getroomUnitValue(id); // update room unit value with original message from roomunit
+        if (otval)
+            otval->setValue(mt, msg & 0xFFFF);
+
+        otval = OTValue::getMasterValue(id);
+        data = newMsg & 0xFFFF;
+        break;
+    }
+    default:
+        break;
+    }
+
+    setOtValue(otval, mt, data);
 }
 
 void OTControl::getJson(JsonObject &obj) {
@@ -961,24 +913,21 @@ void OTControl::getJson(JsonObject &obj) {
     }
 
     jSlave[F("connected")] = slaveConnected;
-    
+
     if (OTValue::status->isSet())
         flameStats.writeJson(jSlave);
 
     JsonObject jMaster = obj[FPSTR(STR_STATKEY_MASTER)].to<JsonObject>();
-    jMaster[FPSTR(STR_STATKEY_TXCOUNT)] = master.txCount;
-    jMaster[FPSTR(STR_STATKEY_RXCOUNT)] = master.rxCount;
+    master.writeJson(jMaster);
     jMaster[F("invalidCount")] = master.invalidCount;
-    if ( (otMode == OTMODE_MASTER) || (otMode == OTMODE_LOOPBACKTEST) )
+    if (isMaster())
         jMaster[F("timeouts")] = master.timeoutCount;
     for (auto *valobj: masterValues)
         valobj->getJson(jMaster, true);
 
-    if (enableSlave) {
+    if (hasSlave()) {
         JsonObject jRu = obj[FPSTR(STR_STATKEY_ROOMUNIT)].to<JsonObject>();
-
-        jRu[FPSTR(STR_STATKEY_TXCOUNT)] = slave.txCount;
-        jRu[FPSTR(STR_STATKEY_RXCOUNT)] = slave.rxCount;
+        slave.writeJson(jRu);
         jRu[F("invalidCount")] = slave.invalidCount;
 
         String sp;
@@ -1008,43 +957,51 @@ void OTControl::getJson(JsonObject &obj) {
         chcontrol[i].getJson(hc);
     }
 
-    switch (slaveApp) {
-    case SLAVEAPP_HEATCOOL: {
+    if (OTValue::slaveConfig->hasDHW()) {
         JsonObject jDhw = obj[FPSTR(STR_STATKEY_DHW)].to<JsonObject>();
         dhwControl.getJson(jDhw);
-
-        // Only advertise cooling state when the heat pump actually signals the
-        // capability (slave config bit 10). SLAVEAPP_HEATCOOL is the default app
-        // and every heat pump has the heating channel, so it cannot stand in for
-        // cooling -- only some heat pumps can actually cool.
-        if (OTValue::slaveConfig->hasCooling()) {
-            JsonObject jCooling = obj[FPSTR(STR_STATKEY_COOLING)].to<JsonObject>();
-            jCooling[FPSTR(STR_STATKEY_CTRLMODE)] = boilerCtrl.coolOn;
-            jCooling[FPSTR(STR_STATKEY_SETPOINT)] = boilerCtrl.coolingCtrl;
-            if (boilerCtrl.coolOn) {
-                if (OTValue::status->getCoolingActive())
-                    jCooling[FPSTR(STR_STATKEY_ACTION)] = FPSTR(HA_ACTION_COOLING);
-                else
-                    jCooling[FPSTR(STR_STATKEY_ACTION)] = FPSTR(HA_ACTION_IDLE);
-            }
-            else
-                jCooling[FPSTR(STR_STATKEY_ACTION)] = FPSTR(HA_ACTION_OFF);
-        }
-            
-        break;
+        obj[FPSTR(STR_STATKEY_DHWBLOCKING)] = boilerCtrl.dhwBlocking;
     }
-    case SLAVEAPP_VENT: {
+
+    JsonObject appliance = obj[F("appliance")].to<JsonObject>();
+    appliance[F("profile")] = isCoolingForced() ? "blw-mono-awhp-11-tr" : "default";
+    appliance[F("coolingForced")] = isCoolingForced();
+    appliance[F("coolingSupported")] = OTValue::slaveConfig->hasCooling();
+    // A capability report describes the appliance's current advertised support,
+    // independently of the selected profile and actual compressor activity.
+    if (!bypass && masterConnected() && OTValue::slaveConfig->hasFreshReport())
+        appliance[F("coolingReported")] = OTValue::slaveConfig->reportsCooling();
+    else
+        appliance[F("coolingReported")] = nullptr;
+
+    if (OTValue::slaveConfig->hasCooling()) {
+        JsonObject jCooling = obj[FPSTR(STR_STATKEY_COOLING)].to<JsonObject>();
+        jCooling[FPSTR(STR_STATKEY_CTRLMODE)] = boilerCtrl.coolOn;
+        jCooling[FPSTR(STR_STATKEY_SETPOINT)] = boilerCtrl.coolingCtrl;
+        if (boilerCtrl.coolOn) {
+            if (OTValue::status->getCoolingActive())
+                jCooling[FPSTR(STR_STATKEY_ACTION)] = FPSTR(HA_ACTION_COOLING);
+            else
+                jCooling[FPSTR(STR_STATKEY_ACTION)] = FPSTR(HA_ACTION_IDLE);
+        }
+        else
+            jCooling[FPSTR(STR_STATKEY_ACTION)] = FPSTR(HA_ACTION_OFF);
+    }
+
+    if (OTValue::isSet(StatusVentilationHeatRecovery)) {
         JsonObject jVent = obj[FPSTR(STR_STATKEY_VENT)].to<JsonObject>();
         ventCtrl.getJson(jVent);
-        break;
     }
-    default:
-        break;
-    };
 
     obj[FPSTR(STR_STATKEY_BYPASS)] = bypass;
     obj[FPSTR(STR_STATKEY_SUMMERMODE)] = boilerCtrl.summerMode;
-    obj[FPSTR(STR_STATKEY_DHWBLOCKING)] = boilerCtrl.dhwBlocking;
+
+    if (!extraValues.empty()) {
+        JsonObject jExtra = obj[FPSTR("scanned")].to<JsonObject>();
+
+        for ( const auto &[key, value]: extraValues )
+            jExtra[String((static_cast<uint8_t>(key)))] = value;
+    }
 }
 
 bool OTControl::sendDiscovery() {
@@ -1058,65 +1015,89 @@ bool OTControl::sendDiscovery() {
         valobj->refreshDisc();
 
     bool discFlag = true;
+    const bool isHeatCool = (slaveApp == SLAVEAPP_HEATCOOL);
 
-    haDisc.createNumber(F("outside temperature"), Mqtt::getTopicString(Mqtt::TOPIC_OUTSIDETEMP), mqtt.getCmdTopic(Mqtt::TOPIC_OUTSIDETEMP));
-    haDisc.setValueTemplate(mqtt.getValueTemplate(Mqtt::VALTMPL_ROOT, PSTR("outsideTemp.current")));
+    haDisc.createNumber(F("outside temperature"), Mqtt::TOPIC_OUTSIDETEMP);
     haDisc.setDeviceClass(FPSTR(HA_DEVICE_CLASS_TEMPERATURE));
     haDisc.setUnit(FPSTR(HA_UNIT_CELSIUS));
     haDisc.setMinMax(-30, 45, 0.1);
-    haDisc.setRetain(true);
-    discFlag &= haDisc.publish(outsideTemp.isMqttSource());
+    haDisc.setOTThingAvailability();
+    discFlag &= haDisc.publish(outsideTemp.isMqttSource(), Mqtt::VALTMPL_ROOT, PSTR("outsideTemp.current"));
 
-    discFlag &= chcontrol[0].sendDiscoveries(slaveApp == SLAVEAPP_HEATCOOL);
+    discFlag &= chcontrol[0].sendDiscoveries(isHeatCool);
 
     discFlag &= ventCtrl.sendDiscoveries(slaveApp == SLAVEAPP_VENT);
 
-    haDisc.createNumber(F("Max. modulation"), Mqtt::getTopicString(Mqtt::TOPIC_MAXMODULATION), mqtt.getCmdTopic(Mqtt::TOPIC_MAXMODULATION));
+    haDisc.createNumber(F("Max. modulation"), Mqtt::TOPIC_MAXMODULATION);
     haDisc.setMinMax(0, 100, 1);
-    haDisc.setValueTemplate(mqtt.getValueTemplate(Mqtt::VALTMPL_MASTER, getOTname(OpenThermMessageID::MaxRelModLevelSetting)));
     haDisc.setUnit(FPSTR(HA_UNIT_PERCENT));
-    discFlag &= haDisc.publish(slaveApp == SLAVEAPP_HEATCOOL);
+    haDisc.setOTThingAvailability();
+    discFlag &= haDisc.publish(isHeatCool, Mqtt::VALTMPL_MASTER, getOTname(OpenThermMessageID::MaxRelModLevelSetting));
 
     haDisc.createSensor(F("flame ratio"), F("flame_ratio"));
-    haDisc.setValueTemplate(mqtt.getValueTemplate(Mqtt::VALTMPL_FLAMESTATS, STR_STATKEY_FLAMESTATS_DUTY));
     haDisc.setDeviceClass(F("power_factor"));
     haDisc.setUnit(FPSTR(HA_UNIT_PERCENT));
-    discFlag &= haDisc.publish(slaveApp == SLAVEAPP_HEATCOOL);
+    haDisc.setSlaveAvailability();
+    discFlag &= haDisc.publish(isHeatCool, Mqtt::VALTMPL_FLAMESTATS, STR_STATKEY_FLAMESTATS_DUTY);
 
     haDisc.createSensor(F("burner starts /h"), F("flame_freq"));
-    haDisc.setValueTemplate(mqtt.getValueTemplate(Mqtt::VALTMPL_FLAMESTATS, STR_STATKEY_FLAMESTATS_FREQ));
     haDisc.setUnit(F("/h"));
-    discFlag &= haDisc.publish(slaveApp == SLAVEAPP_HEATCOOL);
+    haDisc.setSlaveAvailability();
+    discFlag &= haDisc.publish(isHeatCool, Mqtt::VALTMPL_FLAMESTATS, STR_STATKEY_FLAMESTATS_FREQ);
 
     haDisc.createSensor(F("flametime per cycle"), F("flame_on"));
-    haDisc.setValueTemplate(mqtt.getValueTemplate(Mqtt::VALTMPL_FLAMESTATS, STR_STATKEY_FLAMESTATS_ONTIME));
     haDisc.setUnit(FPSTR(HA_UNIT_MIN));
-    discFlag &= haDisc.publish(slaveApp == SLAVEAPP_HEATCOOL);
+    haDisc.setSlaveAvailability();
+    discFlag &= haDisc.publish(isHeatCool, Mqtt::VALTMPL_FLAMESTATS, STR_STATKEY_FLAMESTATS_ONTIME);
 
     haDisc.createSensor(F("pausetime per cycle"), F("flame_off"));
-    haDisc.setValueTemplate(mqtt.getValueTemplate(Mqtt::VALTMPL_FLAMESTATS, STR_STATKEY_FLAMESTATS_OFFTIME));
+    haDisc.setSlaveAvailability();
     haDisc.setUnit(FPSTR(HA_UNIT_MIN));
-    discFlag &= haDisc.publish(slaveApp == SLAVEAPP_HEATCOOL);
+    discFlag &= haDisc.publish(isHeatCool, Mqtt::VALTMPL_FLAMESTATS, STR_STATKEY_FLAMESTATS_OFFTIME);
 
     haDisc.createSensor(F("current on time"), F("current_on_time"));
-    haDisc.setValueTemplate(mqtt.getValueTemplate(Mqtt::VALTMPL_FLAMESTATS, STR_STATKEY_FLAMESTATS_CURRENTONTIME));
     haDisc.setDeviceClass(PSTR(HA_DEVICE_CLASS_DURATION));
+    haDisc.setSlaveAvailability();
     haDisc.setUnit(FPSTR(HA_UNIT_MIN));
-    discFlag &= haDisc.publish(slaveApp == SLAVEAPP_HEATCOOL);
+    discFlag &= haDisc.publish(isHeatCool, Mqtt::VALTMPL_FLAMESTATS, STR_STATKEY_FLAMESTATS_CURRENTONTIME);
 
     haDisc.createSensor(F("last on time"), F("last_on_time"));
-    haDisc.setValueTemplate(mqtt.getValueTemplate(Mqtt::VALTMPL_FLAMESTATS, STR_STATKEY_FLAMESTATS_LASTONTIME));
     haDisc.setDeviceClass(PSTR(HA_DEVICE_CLASS_DURATION));
+    haDisc.setSlaveAvailability();
     haDisc.setUnit(FPSTR(HA_UNIT_MIN));
-    discFlag &= haDisc.publish(slaveApp == SLAVEAPP_HEATCOOL);
+    discFlag &= haDisc.publish(isHeatCool, Mqtt::VALTMPL_FLAMESTATS, STR_STATKEY_FLAMESTATS_LASTONTIME);
+
+    haDisc.createSensor(F("current off time"), F("current_off_time"));
+    haDisc.setDeviceClass(PSTR(HA_DEVICE_CLASS_DURATION));
+    haDisc.setSlaveAvailability();
+    haDisc.setUnit(FPSTR(HA_UNIT_MIN));
+    discFlag &= haDisc.publish(isHeatCool, Mqtt::VALTMPL_FLAMESTATS, STR_STATKEY_FLAMESTATS_CURRENTOFFTIME);
+
+    haDisc.createSensor(F("last off time"), F("last_off_time"));
+    haDisc.setDeviceClass(PSTR(HA_DEVICE_CLASS_DURATION));
+    haDisc.setSlaveAvailability();
+    haDisc.setUnit(FPSTR(HA_UNIT_MIN));
+    discFlag &= haDisc.publish(isHeatCool, Mqtt::VALTMPL_FLAMESTATS, STR_STATKEY_FLAMESTATS_LASTOFFTIME);
 
     haDisc.createSwitch(F("bypass"), Mqtt::TOPIC_BYPASS);
     haDisc.setValueTemplate(mqtt.getValueTemplateBool(Mqtt::VALTMPL_ROOT, STR_STATKEY_BYPASS));
-    discFlag &= haDisc.publish();
+    haDisc.setOTThingAvailability();
+    discFlag &= haDisc.publish(true);
 
     haDisc.createSwitch(F("summer mode"), Mqtt::TOPIC_SUMMERMODE);
     haDisc.setValueTemplate(mqtt.getValueTemplateBool(Mqtt::VALTMPL_ROOT, STR_STATKEY_SUMMERMODE));
-    discFlag &= haDisc.publish(slaveApp == SLAVEAPP_HEATCOOL);
+    haDisc.setOTThingAvailability();
+    discFlag &= haDisc.publish(isHeatCool);
+
+    haDisc.createBinarySensor(F("master connection"), F("master_connection"), HA_DEVICE_CLASS_CONNECTIVITY);
+    haDisc.setValueTemplate(mqtt.getValueTemplateBool(Mqtt::VALTMPL_MASTER_ROOT, STR_STATKEY_CONNECTED));
+    haDisc.setOTThingAvailability();
+    discFlag &= haDisc.publish(true);
+
+    haDisc.createBinarySensor(F("slave connection"), F("slave_connection"), HA_DEVICE_CLASS_CONNECTIVITY);
+    haDisc.setValueTemplate(mqtt.getValueTemplateBool(Mqtt::VALTMPL_ROOMUNIT_ROOT, STR_STATKEY_CONNECTED));
+    haDisc.setOTThingAvailability();
+    discFlag &= haDisc.publish(hasSlave());
 
     return discFlag;
 }
@@ -1127,16 +1108,17 @@ bool OTControl::sendCapDiscoveries() {
 
     haDisc.createSwitch(F("Cooling"), Mqtt::TOPIC_COOLINGMODE);
     haDisc.setValueTemplate(mqtt.getValueTemplateBool(Mqtt::VALTMPL_COOLING, STR_STATKEY_CTRLMODE));
+    haDisc.setSlaveAvailability();
     if (!haDisc.publish(OTValue::slaveConfig->hasCooling()))
         return false;
 
-    haDisc.createNumber(F("cooling control signal"), Mqtt::getTopicString(Mqtt::TOPIC_COOLINGCTRL), mqtt.getCmdTopic(Mqtt::TOPIC_COOLINGCTRL));
-    haDisc.setValueTemplate(mqtt.getValueTemplate(Mqtt::VALTMPL_COOLING, STR_STATKEY_SETPOINT));
+    haDisc.createNumber(F("cooling control signal"), Mqtt::TOPIC_COOLINGCTRL);
     haDisc.setMinMax(0, 100, 1);
     haDisc.setUnit(FPSTR(HA_UNIT_PERCENT));
     haDisc.setIcon(F("mdi:snowflake-thermometer"));
     haDisc.setRetain(true);
-    if (!haDisc.publish(OTValue::slaveConfig->hasCooling()))
+    haDisc.setSlaveAvailability();
+    if (!haDisc.publish(OTValue::slaveConfig->hasCooling(), Mqtt::VALTMPL_COOLING, STR_STATKEY_SETPOINT))
         return false;
 
     return chcontrol[1].sendDiscoveries(OTValue::slaveConfig->hasCh(1));
@@ -1150,14 +1132,15 @@ void OTControl::setCoolingMode(const bool on) {
     boilerCtrl.coolOn = on;
 }
 
-bool OTControl::isCoolingAssumed() const {
-    return boilerConfig.assumeCooling;
+bool OTControl::isCoolingForced() const {
+    return boilerConfig.profile == decltype(boilerConfig)::PROFILE_BLW_MONO_AWHP_11_TR;
 }
 
 void OTControl::repollCapabilities() {
-    OTValue::slaveConfig->unset();
-    if (OTValue::ventSlaveConfig != nullptr)
-        OTValue::ventSlaveConfig->unset();
+    if (slaveApp == SLAVEAPP_HEATCOOL)
+        OTValue::slaveConfig->requestRefresh();
+    else if (slaveApp == SLAVEAPP_VENT && OTValue::ventSlaveConfig != nullptr)
+        OTValue::ventSlaveConfig->requestRefresh();
 
     // Capability answers gate which entities exist, so discovery has to run
     // again once the new values land.
@@ -1179,6 +1162,11 @@ void OTControl::setCoolingCtrl(const int ctrl) {
 }
 
 void OTControl::setConfig(JsonObject &config) {
+    if (config[F("timezone")].is<String>()) {
+        setenv("TZ", config[F("timezone")], 1);
+        tzset();
+    }
+
     while (!master.hal.isReady()) {
         master.hal.process();
         yield();
@@ -1188,17 +1176,29 @@ void OTControl::setConfig(JsonObject &config) {
         yield();
     }
 
-    OTMode mode = OTMODE_LOOPBACKTEST;
+    OTMode mode = OTMODE_MASTER_SLAVE;
     if (config[F("otMode")].is<JsonInteger>())
         mode = (OTMode) (int) config[F("otMode")];
-    bool ens = config[F("enableSlave")] | false;
-    ens |= (mode == OTMODE_REPEATER) || (mode == OTMODE_LOOPBACKTEST);
-    if (!init || (mode != otMode) || (ens != enableSlave)) {
-        enableSlave = ens;
+    bool bp = config[F("bypass")] | false;
+
+    if (config[F("suppressedMessages")].is<JsonArray>()) {
+        suppressedMessages.clear();
+        JsonArray arr = config[F("suppressedMessages")].as<JsonArray>();
+        for (JsonVariant v: arr) {
+            suppressedMessages.push_back((OpenThermMessageID) (int) v);
+        }
+    }
+
+    if (!init || (mode != otMode) || (bp != bypass)) {
+        bypass = bp;
         setOTMode(mode);
         discFlag = false;
+        if (mode != otMode) {
+            master.resetCounters();
+            slave.resetCounters();
+        }
     }
-    devconfig.masterOvrdEnabled = enableSlave && (otMode != OTMODE_REPEATER);
+    devconfig.masterOvrdEnabled = (otMode == OTMODE_MASTER_SLAVE);
 
     for (int i=0; i<NUM_HEATCIRCUITS; i++) {
         JsonObject obj = config[FPSTR(STR_CONFKEY_HEATING)][i];
@@ -1210,8 +1210,8 @@ void OTControl::setConfig(JsonObject &config) {
 
     JsonObject boiler = config[F("boiler")];
     dhwControl.setConfig(boiler);
-    
-    boilerCtrl.maxModulation = constrain(boiler[F("maxModulation")] | 100, 5, 100);
+
+    boilerCtrl.maxModulation = constrain(boiler[F("maxModulation")] | 100, 0, 100);
     statusReqOvl = boiler[F("statusReq")] | 0x0000;
     boilerConfig.otc = boiler[F("otc")] | false;
     boilerCtrl.summerMode = boiler[F("summerMode")] | false;
@@ -1223,13 +1223,18 @@ void OTControl::setConfig(JsonObject &config) {
     // at the end of this function.)
     if (!init)
         boilerCtrl.coolingCtrl = 0;
-    boilerConfig.chOffTemp = boiler[F("chOffTemp")] | 10.0;
-    // Honour a manual override of the slave-reported cooling capability, and
-    // re-publish discovery when it changes so HA entities follow.
-    const bool assumeCooling = boiler[F("assumeCooling")] | false;
-    if (assumeCooling != boilerConfig.assumeCooling) {
-        boilerConfig.assumeCooling = assumeCooling;
+    boilerConfig.chOffTemp = constrain(boiler[F("chOffTemp")] | 25.0, 0.0, 40.0);
+    boilerConfig.useChOffTemp = boiler[F("useChOffTemp")] | true;
+    boilerConfig.ch2AlwaysOn = boiler[F("ch2AlwaysOn")] | false;
+    // Unknown or missing profile IDs use normal appliance capability detection.
+    const String profileId = boiler[F("applianceProfile")] | "default";
+    const auto profile = profileId == "blw-mono-awhp-11-tr"
+        ? decltype(boilerConfig)::PROFILE_BLW_MONO_AWHP_11_TR
+        : decltype(boilerConfig)::PROFILE_DEFAULT;
+    if (profile != boilerConfig.profile) {
+        boilerConfig.profile = profile;
         discFlag = false;
+        setCoolingCtrlSetpoint.force();
     }
     OTValue::setTexhaustAsFloat(boiler[F("texhaustAsFloat")] | false);
 
@@ -1250,9 +1255,8 @@ void OTControl::setConfig(JsonObject &config) {
     setOutsideTemp.force();
     setCoolingCtrlSetpoint.force();
 
-    master.resetCounters();
-    slave.resetCounters();
     master.hal.setRequestDelay(config[F("otDelay")] | 100);
+    master.hal.setResponseTimeout(config[F("otResponseTimeout")] | 1000);
 
     noDhwSet = config[F("noDhwSet")] | false;
 
@@ -1316,6 +1320,6 @@ bool OTControl::slaveRequest(SlaveRequestStruct &srs) {
     unsigned long resp = master.hal.getLastResponse();
     srs.typeResp = OpenTherm::getMessageType(resp);
     srs.dataResp = resp & 0xFFFF;
-    
+
     return (master.hal.getLastResponseStatus() == OpenThermResponseStatus::SUCCESS);
 }

@@ -10,6 +10,9 @@ https://www.seegel-systeme.de/2025/01/05/ot-thing-das-universelle-wifi-opentherm
 ![OTthing](assets/DSC_0550-scaled.jpg "OTthing board")
 *OTthing board*
 
+![OTthing](assets/otthing_connection.png "OTthing wiring")
+*OTthing wiring*
+
 ![OTthing web UI](assets/otthing_webui1.png "OTthing web UI status")
 *OTthing web interface*
 
@@ -219,16 +222,48 @@ When reporting issues, please supply:
 
 * Brand and model of the boiler and room unit
 * OTthing firmware version and the steps that reproduce the issue
+* expected behaviour
 * Log
 * Status JSON
 * Configuration JSON
 * OT items JSON
 * Data history JSON
 
-All of this data can be exported from OTthing using the export function at the bottom of the web UI.
+All of this data can be exported from the OTthing using the export function at the bottom of the web UI.
+Only one concern per issue!
 
 ## Contributing
 
 * Make changes in a new branch based on the [`develop`](../../tree/develop) branch.
 * Address only one issue per PR.
 * Create the PR against the [`develop`](../../tree/develop) branch.
+
+### Appliance profiles and cooling support
+
+In **Settings → OpenTherm → heat/cool → Appliance profile**, choose:
+
+- **Default**: use the appliance's reported cooling capability.
+- **BLW Mono + AWHP 11 TR**: force cooling capability so cooling controls and
+  Home Assistant entities remain available even when the appliance does not
+  currently advertise cooling support.
+
+Save the settings to apply the profile. Missing or unrecognized profiles use
+Default. The former `boiler.assumeCooling` flag is no longer used; select the
+BLW profile explicitly if you previously enabled that override.
+
+On the Brötje controller, enable active cooling with AP028 where the installation
+supports it. The manuals list CP690 as the option to invert the cooling demand
+contact logic for the circuit. The OTThing profile does not change those
+installer settings or bypass the heat pump's own cooling conditions.
+
+The main dashboard's **Cooling support** indicator shows the actual appliance
+report independently of the profile: green means reported available, amber means
+not currently reported, and gray means unknown, disconnected, or stale (no fresh
+report within 90 seconds). Capability reports refresh every 30 seconds in master
+modes; repeater mode observes replies passing through it. This reports advertised
+support, not whether the compressor is running or all operating conditions permit
+cooling. The existing cooling activity indicator shows actual reported activity.
+
+`/status.appliance` exposes `profile`, `coolingForced`, `coolingSupported` (effective
+capability), and nullable `coolingReported` (the fresh appliance report). The raw
+`slave.slave_config_member.cooling_config` value remains unchanged by profiles.

@@ -17,10 +17,8 @@ OTValueStatus* OTValue::status = nullptr;
 OTValueSlaveConfigMember* OTValue::slaveConfig = nullptr;
 OTValueVentSlaveConfigMember* OTValue::ventSlaveConfig = nullptr;
 
-PGM_P KEY_MEMBERID PROGMEM = "memberId";
-
 static const OTItem OTITEMS[] PROGMEM = {
-//  ID of message                                   string id for MQTT                  
+//  ID of message                                   string id for MQTT
     {Status,                    PSTR("status")},
     {TSet,                      PSTR("ch_set_t")},
     {MConfigMMemberIDcode,      PSTR("master_config_member")},
@@ -55,7 +53,7 @@ static const OTItem OTITEMS[] PROGMEM = {
     {BoilerFanSpeedSetpointAndActual, PSTR("boiler_fan")},
     {FlameCurrent,              PSTR("flame_current")},
     {TrCH2,                     PSTR("room_t2")},
-    {TrOverride2,               PSTR("tr_override2")},           
+    {TrOverride2,               PSTR("tr_override2")},
     {TdhwSetUBTdhwSetLB,        PSTR("dhw_bounds")},
     {MaxTSetUBMaxTSetLB,        PSTR("ch_bounds")},
     {TdhwSet,                   PSTR("dhw_set_t")},
@@ -97,7 +95,7 @@ static const OTItem OTITEMS[] PROGMEM = {
     {SlaveVersion,              PSTR("slave_prod_version")}
 };
 
-OTValue *slaveValues[56] = { // replydata collected (read) from a connnected slave (boiler / ventilation / solar)
+OTValue *slaveValues[NUM_SLAVE_VALUES] = { // replydata collected (read) from a connnected slave (boiler / ventilation / solar)
     new OTValueSlaveConfigMember(),
     new OTValueVentSlaveConfigMember(),
     new OTValueProductVersion(  OpenThermVersionSlave,      0,                 PSTR("OT-version slave")),
@@ -105,12 +103,12 @@ OTValue *slaveValues[56] = { // replydata collected (read) from a connnected sla
     new OTValueStatus(),
     new OTValueVentStatus(),
     new OTValueCapacityModulation(),
-    new OTValueTempBounds(TdhwSetUBTdhwSetLB,                                   PSTR("DHW")),
-    new OTValueTempBounds(MaxTSetUBMaxTSetLB,                                   PSTR("CH")),
+    new OTValueTempBounds(      TdhwSetUBTdhwSetLB,                             PSTR("DHW")),
+    new OTValueTempBounds(      MaxTSetUBMaxTSetLB,                             PSTR("CH")),
     new OTValueFloatTemp(       TrOverride,                                     PSTR("room setpoint override")),
-    new OTValueFloat(           RelModLevel,                10,                 PSTR("rel. modulation")),
-    new OTValueFloat(           CHPressure,                 30,                 PSTR("CH pressure")),
-    new OTValueFloat(           DHWFlowRate,                10,                 PSTR("flow rate")),
+    new OTValueUFloat(          RelModLevel,                5,                  PSTR("rel. modulation")),
+    new OTValueIFloat(          CHPressure,                 30,                 PSTR("CH pressure")),
+    new OTValueIFloat(          DHWFlowRate,                10,                 PSTR("flow rate")),
     new OTValueFloatTemp(       Tboiler,                                        PSTR("flow temp.")),
     new OTValueFloatTemp(       TflowCH2,                                       PSTR("flow temp. 2")),
     new OTValueFloatTemp(       Tdhw,                                           PSTR("DHW temperature")),
@@ -157,40 +155,46 @@ OTValue *slaveValues[56] = { // replydata collected (read) from a connnected sla
 };
 
 
-OTValue *masterValues[20] = { // requestdata sent (written) from OTthing (mode master) or connected roomunit (mode repeater)
-    new OTValueFloat(           TSet,                   -1),
-    new OTValueFloat(           TsetCH2,                -1),
-    new OTValueFloat(           Tr,                     -1),
-    new OTValueFloat(           TrCH2,                  -1),
-    new OTValueFloat(           TrSet,                  -1),
-    new OTValueFloat(           TrSetCH2,               -1),
-    new OTValueProductVersion(  MasterVersion,          -1, PSTR("productversion master")),
-    new OTValueFloat(           MaxRelModLevelSetting,  -1),
-    new OTValueProductVersion(  OpenThermVersionMaster, -1, PSTR("OT-version master")),
+OTValue *masterValues[NUM_MASTER_VALUES] = { // requestdata sent (written) from OTthing (mode master)
+    new OTValueIFloat(          TSet,                   -1),
+    new OTValueIFloat(          TsetCH2,                -1),
+    new OTValueUFloat(          Tr,                     -1),
+    new OTValueIFloat(          TrCH2,                  -1),
+    new OTValueIFloat(          TrSet,                  -1),
+    new OTValueIFloat(          TrSetCH2,               -1),
+    new OTValueProductVersion(  MasterVersion,          -1),
+    new OTValueIFloat(          MaxRelModLevelSetting,  -1),
+    new OTValueProductVersion(  OpenThermVersionMaster, -1),
     new OTValueMasterConfig(),
-    new OTValueFloat(           TdhwSet,                -1),
+    new OTValueIFloat(          TdhwSet,                -1),
     new OTValueMasterStatus(),
     new OTValueVentMasterStatus(),
+    new OTValueIFloat(          CoolingControl,         -1),
+    new OTValueIFloat(          MaxTSet,                -1),
     new OTValueDayTime(),
     new OTValueDate(),
     new OTValueu16(             Year,                   -1),
     new OTValueu16(             Vset,                   -1),
-    new OTValueFloat(           Toutside,               -1),
-    new OTValueFloat(           MaxTSet,                -1),
-    new OTValueFloat(           CoolingControl,         -1),
+    new OTValueIFloat(          Toutside,               -1)
 };
 
 
-OTValue *roomUnitValues[9] = { // requestdata sent (written) from a connected roomunit
+OTValue *roomUnitValues[NUM_ROOM_UNIT_VALUES] = { // requestdata sent (written) from a connected roomunit
     new OTValueFloatTemp(       TSet,                   PSTR("flow temp. setpoint")),
     new OTValueFloatTemp(       TsetCH2,                PSTR("flow temp. 2 setpoint")),
     new OTValueFloatTemp(       Tr,                     PSTR("room temp.")),
     new OTValueFloatTemp(       TrCH2,                  PSTR("room temp. 2")),
     new OTValueFloatTemp(       TrSet,                  PSTR("room temp. setpoint")),
     new OTValueFloatTemp(       TrSetCH2,               PSTR("room temp. 2 setpoint")),
+    new OTValueProductVersion(  MasterVersion,          -1, PSTR("productversion master")),
+    new OTValueIFloat(          MaxRelModLevelSetting,  -1),
+    new OTValueProductVersion(  OpenThermVersionMaster, -1, PSTR("OT-version master")),
+    new OTValueMasterConfig(),
     new OTValueFloatTemp(       TdhwSet,                PSTR("DHW setpoint")),
     new OTValueMasterStatus(),
     new OTValueVentMasterStatus(),
+    new OTValueIFloat(          CoolingControl,         -1, PSTR("cooling setpoint")),
+    new OTValueIFloat(          MaxTSet,                -1, PSTR("max. CH setpoint"))
 };
 
 const char* getOTname(OpenThermMessageID id) {
@@ -211,7 +215,7 @@ OTValue::OTValue(const OpenThermMessageID id, const int interval, PGM_P haName):
         interval(interval),
         id(id),
         value(0),
-        enabled(interval != -1),
+        enabled(true),
         discFlag(false),
         setFlag(false),
         numSet(0),
@@ -225,6 +229,13 @@ OTValue* OTValue::getSlaveValue(const OpenThermMessageID id) {
         if (val->id == id)
             return val;
     }
+    return nullptr;
+}
+
+OTValue* OTValue::getSlaveValue(const String otname) {
+    for (int i=0; i<sizeof(OTITEMS) / sizeof(OTITEMS[0]); i++)
+        if (otname == OTITEMS[i].name)
+            return getSlaveValue(OTITEMS[i].id);
     return nullptr;
 }
 
@@ -270,8 +281,11 @@ bool OTValue::process() {
     if ((lastTransfer > 0) && ((millis() - lastTransfer) / 1000 < interval))
         return false;
 
-    unsigned long request = OpenTherm::buildRequest(OpenThermMessageType::READ_DATA, id, value);
-    otcontrol.sendRequest('T', request);
+    // The slave configuration reply is diagnostic data, so send an empty read payload.
+    const uint16_t data = id == SConfigSMemberIDcode ? 0 : value;
+    const unsigned long request = OpenTherm::buildRequest(OpenThermMessageType::READ_DATA, id, data);
+    if (!otcontrol.sendRequest('T', request))
+        return false;
     lastTransfer = millis();
     return true;
 }
@@ -284,6 +298,11 @@ bool OTValue::isSet() const {
     return setFlag;
 }
 
+bool OTValue::isSet(const OpenThermMessageID id) {
+    OTValue* val = getSlaveValue(id);
+    return val ? val->isSet() : false;
+}
+
 bool OTValue::hasReply() const {
     return numSet > 0;
 }
@@ -294,6 +313,7 @@ OpenThermMessageType OTValue::getLastMsgResult() const {
 
 bool OTValue::sendDiscovery() {
     const char *name = getName();
+
     if (name == nullptr)
         return false;
 
@@ -307,8 +327,8 @@ bool OTValue::sendDiscovery() {
         sName += F("_ru");
         sHaName += F(" roomunit");
     }
-    
-/* missing discoveries: 
+
+/* missing discoveries:
     {OpenThermMessageID::DayTime,                   PSTR("day_time")},
     {OpenThermMessageID::Date,                      PSTR("date")},
     {OpenThermMessageID::Year,                      PSTR("year")},
@@ -353,6 +373,10 @@ bool OTValue::sendDiscovery() {
         haDisc.createTempSensor(F("flow set temp."), sName);
         break;
 
+    case TsetCH2:
+        haDisc.createTempSensor(F("flow set temp. 2"), sName);
+        break;
+
     case Texhaust:
         haDisc.createTempSensor(sHaName, sName);
         break;
@@ -363,8 +387,9 @@ bool OTValue::sendDiscovery() {
         break;
 
     default:
-        if (haName == nullptr)
+        if (haName == nullptr) {
             return false;
+        }
     }
 
     return sendDiscovery("");
@@ -395,30 +420,64 @@ bool OTValue::isRoomunitValue() const {
     return false;
 }
 
+Mqtt::ValueTemplateType OTValue::getValueTemplateType() const {
+    if (isSlaveValue())
+        return Mqtt::VALTMPL_SLAVE;
+    else if (isMasterValue())
+        return Mqtt::VALTMPL_MASTER;
+    else if (isRoomunitValue())
+        return Mqtt::VALTMPL_ROOMUNIT;
+    else
+        return Mqtt::VALTMPL_NONE;
+}
+
+void OTValue::setAvailability() {
+    if (isSlaveValue())
+        haDisc.setSlaveAvailability();
+    else if (isRoomunitValue())
+        haDisc.setRoomunitAvailability();
+}
+
+bool OTValue::stepNumSet(const bool inc) {
+    if (inc) {
+        if ((numSet < INT32_MAX) && (numSet >= 0))
+            numSet++;
+        else
+            numSet = 1;
+    } else {
+        if (numSet <= 0) {
+            numSet--;
+        }
+    }
+    return (numSet > -3);;
+}
+
+String OTValue::makeEntityId(PGM_P field) {
+    String id = FPSTR(getName());
+    if (field != nullptr) {
+        id += "_";
+        id += FPSTR(field);
+    }
+    return id;
+}
+
 bool OTValue::sendDiscovery(String field) {
     String fn = FPSTR(getName());
     if (!field.isEmpty()) {
         fn += '.';
         fn += field;
     }
-    
-    String valTmpl;
 
-    if (isSlaveValue())
-        valTmpl = mqtt.getValueTemplate(Mqtt::VALTMPL_SLAVE, fn.c_str());
-    else if (isMasterValue())
-        valTmpl = mqtt.getValueTemplate(Mqtt::VALTMPL_MASTER, fn.c_str());
-    else if (isRoomunitValue())
-        valTmpl = mqtt.getValueTemplate(Mqtt::VALTMPL_ROOMUNIT, fn.c_str());
+    Mqtt::ValueTemplateType vt = getValueTemplateType();
+    if (vt == Mqtt::VALTMPL_NONE)
+        return haDisc.publish(false);
 
-    if (valTmpl.isEmpty())
-        return haDisc.publish(false);    
+    setAvailability();
 
     if (interval == 0)
         haDisc.setStateClass("");
 
-    haDisc.setValueTemplate(valTmpl);
-    return haDisc.publish(enabled);
+    return haDisc.publish(enabled, vt, fn.c_str());
 }
 
 void OTValue::refreshDisc() {
@@ -432,34 +491,67 @@ const char* OTValue::getName() const {
 }
 
 bool OTValue::isDataMessage(const OpenThermMessageID id, const OpenThermMessageType ty) {
-    return (ty == OpenThermMessageType::READ_ACK) 
-        || (ty == OpenThermMessageType::WRITE_DATA)
-        || (id == OpenThermMessageID::Status)
-        || (id == OpenThermMessageID::StatusSolarStorage)
-        || (id == OpenThermMessageID::StatusVentilationHeatRecovery);
+    if ((ty == OpenThermMessageType::READ_ACK) || (ty == OpenThermMessageType::WRITE_DATA))
+        return true;
+
+    if ( (id == OpenThermMessageID::Status) || (id == OpenThermMessageID::StatusSolarStorage) || (id == OpenThermMessageID::StatusVentilationHeatRecovery) )
+        return (ty == OpenThermMessageType::READ_DATA);
+
+    return false;
+}
+
+bool OTValue::isDataMessage(const OpenThermMessageType mt) const {
+    return isDataMessage(id, mt);
 }
 
 void OTValue::setValue(const OpenThermMessageType ty, const uint16_t val) {
-    numSet++;
-    
-    if (isDataMessage(id, ty)) {
+    bool disc = false;
+
+    if (isDataMessage(ty)) {
         value = val;
         setFlag = true;
+        if (!enabled)
+            discFlag = false;
         enabled = true;
+        disc = true;
+        if (ty != OpenThermMessageType::WRITE)
+            stepNumSet(true);
     }
-    else
-        enabled = false;
-
-    if (!discFlag)
-        discFlag = sendDiscovery();
 
     // only save msgresult when message is a reply
-    if ( (ty != OpenThermMessageType::WRITE) && (ty != OpenThermMessageType::READ) )
+    if ( (ty != OpenThermMessageType::WRITE_DATA) && (ty != OpenThermMessageType::READ_DATA) ) {
         lastMsgResult = ty;
+        if (!isDataMessage(ty) && (numSet <= 0)) {
+            if (!stepNumSet(false)) {
+                enabled = false;
+                disc = true;
+            }
+        }
+    }
+
+    if (disc && !discFlag && !isMasterValue())
+        discFlag = sendDiscovery();
 }
 
 void OTValue::setMsgResult(const OpenThermMessageType ty) {
+    /* this is called on:
+     - a received response from a connected slave (boiler, ...) if it is a mastervalue (reply to write-messages like room_t, room_set_t, outside_t, ...)
+     - a sent response to a connected master (roomunit)
+    */
     lastMsgResult = ty;
+
+    switch (ty) {
+        case OpenThermMessageType::DATA_INVALID:
+        case OpenThermMessageType::UNKNOWN_DATA_ID:
+            if (!stepNumSet(false))
+                enabled = false;
+            break;
+        case OpenThermMessageType::WRITE_ACK:
+            stepNumSet(true);
+            break;
+        default:
+            break;
+    }
 }
 
 uint16_t OTValue::getValue() {
@@ -472,8 +564,18 @@ void OTValue::init(const bool enabled) {
     setFlag = false;
 }
 
+bool OTValue::isEnabled() const {
+    return enabled;
+}
+
 void OTValue::unset() {
     setFlag = false;
+}
+
+void OTValue::requestRefresh() {
+    init(true);
+    lastTransfer = 0;
+    discFlag = false;
 }
 
 void OTValue::getJson(JsonObject &obj, const bool addResult) const {
@@ -488,7 +590,7 @@ void OTValue::getJson(JsonObject &obj, const bool addResult) const {
             var[F("result")] = (lastMsgResult == OpenThermMessageType::WRITE_ACK) || (lastMsgResult == OpenThermMessageType::READ_ACK);
             var = var[F("data")].to<JsonVariant>();
         }
-        getValue(var);   
+        getValue(var);
     }
 }
 
@@ -542,18 +644,36 @@ void OTValuei16::getValue(JsonVariant var) const {
 }
 
 
-OTValueFloat::OTValueFloat(const OpenThermMessageID id, const int interval, PGM_P haName):
+OTValueIFloat::OTValueIFloat(const OpenThermMessageID id, const int interval, PGM_P haName):
         OTValue(id, interval, haName) {
 }
 
-void OTValueFloat::getValue(JsonVariant var) const {
-    double d = round((int16_t)value * 10 / 256.0) / 10.0;
+void OTValueIFloat::getValue(JsonVariant var) const {
+    double d = round(static_cast<int16_t>(value) * 10 / 256.0) / 10.0;
     var.set<double>(d);
+}
+
+double OTValueIFloat::getValue() const {
+    return round(static_cast<int16_t>(value) * 10 / 256.0) / 10.0;
+}
+
+
+OTValueUFloat::OTValueUFloat(const OpenThermMessageID id, const int interval, PGM_P haName):
+        OTValue(id, interval, haName) {
+}
+
+void OTValueUFloat::getValue(JsonVariant var) const {
+    double d = round(static_cast<uint16_t>(value) * 10 / 256.0) / 10.0;
+    var.set<double>(d);
+}
+
+double OTValueUFloat::getValue() const {
+    return round(static_cast<uint16_t>(value) * 10 / 256.0) / 10.0;
 }
 
 
 OTValueFloatTemp::OTValueFloatTemp(const OpenThermMessageID id, PGM_P haName):
-        OTValueFloat(id, 10, haName) {
+        OTValueIFloat(id, 10, haName) {
 }
 
 bool OTValueFloatTemp::sendDiscovery() {
@@ -590,7 +710,7 @@ bool OTValueFlags::sendDiscFlag(const Flag *flag, const bool enb)  {
     String sId = FPSTR(flag->field);
 
     if (isRoomunitValue()) {
-        sName += F(" RU");
+        sName += F(" roomunit");
         sId += F("_ru");
     }
 
@@ -603,16 +723,14 @@ bool OTValueFlags::sendDiscFlag(const Flag *flag, const bool enb)  {
     fn += '.';
     fn += FPSTR(flag->field);
 
-    String valTmpl;
+    Mqtt::ValueTemplateType vt = getValueTemplateType();
+    if (vt == Mqtt::VALTMPL_NONE)
+        return haDisc.publish(false);
 
-    if (isSlaveValue())
-        valTmpl = mqtt.getValueTemplateBool(Mqtt::VALTMPL_SLAVE, fn.c_str());
-    else if (isMasterValue())
-        valTmpl = mqtt.getValueTemplateBool(Mqtt::VALTMPL_MASTER, fn.c_str());
-    else if (isRoomunitValue())
-        valTmpl = mqtt.getValueTemplateBool(Mqtt::VALTMPL_ROOMUNIT, fn.c_str());
-
+    String valTmpl = mqtt.getValueTemplateBool(vt, fn.c_str());
     haDisc.setValueTemplate(valTmpl);
+
+    setAvailability();
     haDisc.setEntityCategory(entityCategory);
     return haDisc.publish(enb);
 };
@@ -625,10 +743,15 @@ bool OTValueFlags::sendDiscovery() {
     return true;
 }
 
+bool OTValueFlags::hasBitSet(const uint8_t bit) const {
+    return (value & (1<<bit)) != 0;
+}
+
 
 OTValueStatus::OTValueStatus():
         OTValueFlags(Status, -1, flags, sizeof(flags) / sizeof(flags[0])) {
     OTValue::status = this;
+    enabled = true;
 }
 
 bool OTValueStatus::getChActive(const uint8_t channel) const{
@@ -684,7 +807,7 @@ bool OTValueStatus::sendDiscovery() {
         default:
             break;
         }
-        
+
         if (!sendDiscFlag(&flagTable[i], enb))
             return false;
     }
@@ -744,6 +867,7 @@ void OTValueMasterStatus::getValue(JsonVariant var) const {
 
 OTValueVentStatus::OTValueVentStatus():
         OTValueFlags(StatusVentilationHeatRecovery, -1, flags, sizeof(flags) / sizeof(flags[0])) {
+    enabled = true;
 }
 
 
@@ -755,43 +879,75 @@ bool OTValueVentMasterStatus::sendDiscovery() {
     return true;
 }
 
-OTValueSlaveConfigMember::OTValueSlaveConfigMember():
-        OTValueFlags(SConfigSMemberIDcode, 0, flags, sizeof(flags) / sizeof(flags[0])) {
-    entityCategory = HA_ENTITY_CATEGORY_DIAGNOSTIC;
-    slaveConfig = this;
+
+OTValueConfigMember::OTValueConfigMember(const OpenThermMessageID id, const int interval, const Flag *flagtable, const uint8_t numFlags):
+        OTValueFlags(id, interval, flagtable, numFlags) {
 }
 
-void OTValueSlaveConfigMember::getValue(JsonVariant var) const {
+void OTValueConfigMember::getValue(JsonVariant var) const {
     OTValueFlags::getValue(var);
     var[FPSTR(KEY_MEMBERID)] = value & 0xFF;
 }
 
-bool OTValueSlaveConfigMember::hasDHW() const {
-    return isSet() && ((value & (1<<8)) != 0);
-}
-
-bool OTValueSlaveConfigMember::hasCh(const uint8_t ch) const {
-    if (ch == 1)
-        return isSet() && ((value & (1<<13)) != 0);
-    else
-        return true; // CH1 (heating) is assumed present; not signalled by the slave
-}
-
-bool OTValueSlaveConfigMember::hasCooling() const {
-    // Bit 2 of the slave configuration flags, unless the user has declared the
-    // appliance capable of cooling. Some heat pumps (e.g. Brötje MONO AWHP 11 TR,
-    // which documents 10 kW cooling at A35/W18) leave this bit clear even though
-    // they can reverse, so the bit alone under-reports the capability.
-    return (isSet() && ((value & (1<<10)) != 0)) || otcontrol.isCoolingAssumed();
-}
-
-bool OTValueSlaveConfigMember::sendDiscovery() {
-    haDisc.createSensor(F("slave member ID"), F("slave_member_id"));
+bool OTValueConfigMember::sendValueDiscoveries(const String &memberSensorName, const String &memberSensorId) {
+    haDisc.createSensor(memberSensorName, memberSensorId);
     if (!OTValue::sendDiscovery(FPSTR(KEY_MEMBERID)))
         return false;
 
     if (!OTValueFlags::sendDiscovery())
         return false;
+
+    return true;
+}
+
+
+
+OTValueSlaveConfigMember::OTValueSlaveConfigMember():
+        OTValueConfigMember(SConfigSMemberIDcode, 30, flags, sizeof(flags) / sizeof(flags[0])) {
+    entityCategory = HA_ENTITY_CATEGORY_DIAGNOSTIC;
+    slaveConfig = this;
+}
+
+void OTValueSlaveConfigMember::setValue(const OpenThermMessageType ty, const uint16_t val) {
+    reportReceived = ty == OpenThermMessageType::READ_ACK;
+    const bool changed = reportReceived && (!isSet() || value != val);
+    if (reportReceived)
+        lastReport = millis();
+    if (changed)
+        discFlag = false;
+
+    OTValue::setValue(ty, val);
+    if (changed)
+        OTValue::status->refreshDisc();
+}
+
+bool OTValueSlaveConfigMember::hasFreshReport() const {
+    return isSet() && reportReceived && (millis() - lastReport < 90000UL);
+}
+
+bool OTValueSlaveConfigMember::reportsCooling() const {
+    return isSet() && hasBitSet(BIT_COOLING_CONFIG);
+}
+
+bool OTValueSlaveConfigMember::hasDHW() const {
+    return hasBitSet(BIT_DHW_PRESENT);
+}
+
+bool OTValueSlaveConfigMember::hasCh(const uint8_t ch) const {
+    if (ch == 1)
+        return hasBitSet(BIT_CH2_PRESENT);
+    else
+        return true;
+}
+
+bool OTValueSlaveConfigMember::hasCooling() const {
+    return reportsCooling() || otcontrol.isCoolingForced();
+}
+
+bool OTValueSlaveConfigMember::sendDiscovery() {
+    if (!OTValueConfigMember::sendValueDiscoveries(F("slave member ID"), F("slave_member_id")))
+        return false;
+
     if (!otcontrol.sendCapDiscoveries())
         return false;
     return true;
@@ -799,22 +955,13 @@ bool OTValueSlaveConfigMember::sendDiscovery() {
 
 
 OTValueVentSlaveConfigMember::OTValueVentSlaveConfigMember():
-        OTValueFlags(SConfigSMemberIDCodeVentilationHeatRecovery, 0, flags, sizeof(flags) / sizeof(flags[0])) {
+        OTValueConfigMember(SConfigSMemberIDCodeVentilationHeatRecovery, 0, flags, sizeof(flags) / sizeof(flags[0])) {
     entityCategory = HA_ENTITY_CATEGORY_DIAGNOSTIC;
     ventSlaveConfig = this;
 }
 
-void OTValueVentSlaveConfigMember::getValue(JsonVariant var) const {
-    OTValueFlags::getValue(var);
-    var[FPSTR(KEY_MEMBERID)] = value & 0xFF;
-}
-
 bool OTValueVentSlaveConfigMember::sendDiscovery() {
-    haDisc.createSensor(F("vent member ID"), F("vent_member_id"));
-    if (!OTValue::sendDiscovery(FPSTR(KEY_MEMBERID)))
-        return false;
-
-    if (!OTValueFlags::sendDiscovery())
+    if (!OTValueConfigMember::sendValueDiscoveries(F("vent member ID"), F("vent_member_id")))
         return false;
 
     if (!otcontrol.ventCtrl.sendCapDiscoveries())
@@ -824,51 +971,51 @@ bool OTValueVentSlaveConfigMember::sendDiscovery() {
 }
 
 bool OTValueVentSlaveConfigMember::isHeatRecovery() const {
-    return (value & (1<<8)) != 0;
+    return hasBitSet(BIT_TYPE);
 }
 
 bool OTValueVentSlaveConfigMember::hasBypass() const {
-    return (value & (1<<9)) != 0;
+    return hasBitSet(BIT_BYPASS);
 }
 
 bool OTValueVentSlaveConfigMember::hasVarSpeedControl() const {
-    return (value & (1<<10)) != 0;
+    return hasBitSet(BIT_SPEED_CONTROL);
+}
+
+
+OTValueASFFlags::OTValueASFFlags(const OpenThermMessageID id, const int interval, const Flag *flagtable, const uint8_t numFlags):
+        OTValueFlags(id, interval, flagtable, numFlags) {
+}
+
+void OTValueASFFlags::getValue(JsonVariant var) const {
+    OTValueFlags::getValue(var);
+    var[PSTR(KEY_OEM_FAULT_CODE)] = value & 0xFF;
+}
+
+bool OTValueASFFlags::sendValueDiscoveries(const String &oemFaultSensorName, const String &oemFaultSensorId) {
+    if (!OTValueFlags::sendDiscovery())
+        return false;
+
+    haDisc.createSensor(oemFaultSensorName, oemFaultSensorId);
+    return OTValue::sendDiscovery(PSTR(KEY_OEM_FAULT_CODE));
 }
 
 
 OTValueFaultFlags::OTValueFaultFlags(const int interval):
-        OTValueFlags(ASFflags, interval, flags, sizeof(flags) / sizeof(flags[0])) {
-}
-
-void OTValueFaultFlags::getValue(JsonVariant var) const {
-    OTValueFlags::getValue(var);
-    var[PSTR(OEM_FAULT_CODE)] = value & 0xFF;
+        OTValueASFFlags(ASFflags, interval, flags, sizeof(flags) / sizeof(flags[0])) {
 }
 
 bool OTValueFaultFlags::sendDiscovery() {
-    if (!OTValueFlags::sendDiscovery())
-        return false;
-
-    haDisc.createSensor(F("OEM fault code"), FPSTR(OEM_FAULT_CODE));
-    return OTValue::sendDiscovery(FPSTR(OEM_FAULT_CODE));
+    return OTValueASFFlags::sendValueDiscoveries(F("OEM fault code"), F("heat_oem_fault_code"));
 }
 
 
 OTValueVentFaultFlags::OTValueVentFaultFlags(const int interval):
-        OTValueFlags(ASFflagsOEMfaultCodeVentilationHeatRecovery, interval, flags, sizeof(flags) / sizeof(flags[0])) {
-}
-
-void OTValueVentFaultFlags::getValue(JsonVariant var) const {
-    OTValueFlags::getValue(var);
-    var[PSTR(OEM_VENT_FAULT_CODE)] = value & 0xFF;
+        OTValueASFFlags(ASFflagsOEMfaultCodeVentilationHeatRecovery, interval, flags, sizeof(flags) / sizeof(flags[0])) {
 }
 
 bool OTValueVentFaultFlags::sendDiscovery() {
-    if (!OTValueFlags::sendDiscovery())
-        return false;
-
-    haDisc.createSensor(F("OEM fault code"), FPSTR(OEM_VENT_FAULT_CODE));
-    return OTValue::sendDiscovery(FPSTR(OEM_VENT_FAULT_CODE));
+    return OTValueASFFlags::sendValueDiscoveries(F("OEM fault code"), F("vent_oem_fault_code"));
 }
 
 
@@ -917,40 +1064,32 @@ OTValueTempBounds::OTValueTempBounds(const OpenThermMessageID id, const char *na
 }
 
 void OTValueTempBounds::getValue(JsonVariant var) const {
-    var[PSTR(MAX)] = value >> 8;
-    var[PSTR(MIN)] = value & 0xFF;
+    var[PSTR(STRMAX)] = value >> 8;
+    var[PSTR(STRMIN)] = value & 0xFF;
 }
 
 bool OTValueTempBounds::sendDiscovery() {
     String name = FPSTR(namePrefix);
     name += F(" max. temp.");
-    String id = FPSTR(namePrefix);
-    id += F("_max");
-    haDisc.createTempSensor(name, id);
-    if (!OTValue::sendDiscovery(FPSTR(MAX)))
+    haDisc.createTempSensor(name, makeEntityId(STRMAX));
+    if (!OTValue::sendDiscovery(FPSTR(STRMAX)))
         return false;
 
     name = FPSTR(namePrefix);
     name += F(" min. temp.");
-    id = FPSTR(namePrefix);
-    id += F("_min");
-    haDisc.createTempSensor(name, id);
-    return OTValue::sendDiscovery(FPSTR(MIN));
+    haDisc.createTempSensor(name, makeEntityId(STRMIN));
+    return OTValue::sendDiscovery(FPSTR(STRMIN));
 }
 
 
 OTValueMasterConfig::OTValueMasterConfig():
-        OTValueFlags(MConfigMMemberIDcode, -1, flags, sizeof(flags) / sizeof(flags[0])) {
-}
-
-void OTValueMasterConfig::getValue(JsonVariant var) const {
-    OTValueFlags::getValue(var);
-    var[FPSTR(KEY_MEMBERID)] = value & 0xFF;
+        OTValueConfigMember(MConfigMMemberIDcode, -1, flags, sizeof(flags) / sizeof(flags[0])) {
 }
 
 bool OTValueMasterConfig::sendDiscovery() {
     return true;
 }
+
 
 OTValueRemoteParameter::OTValueRemoteParameter():
         OTValueFlags(RBPflags, 0, flags, sizeof(flags) / sizeof(flags[0])) {
@@ -995,7 +1134,7 @@ bool OTValueDate::sendDiscovery() {
 
 
 OTValueHeatExchangerTemp::OTValueHeatExchangerTemp():
-        OTValueFloat(TboilerHeatExchanger, 30) {
+        OTValueIFloat(TboilerHeatExchanger, 30) {
 }
 
 bool OTValueHeatExchangerTemp::sendDiscovery() {
@@ -1014,20 +1153,20 @@ void OTValueBoilerFanSpeed::getValue(JsonVariant var) const {
 }
 
 bool OTValueBoilerFanSpeed::sendDiscovery() {
-    haDisc.createSensor(F("Boiler fan speed setpoint"), FPSTR(SETPOINT));
+    haDisc.createSensor(F("Boiler fan speed setpoint"), makeEntityId(SETPOINT));
     haDisc.setUnit(FPSTR(HA_UNIT_HZ));
     String field = FPSTR(getName());
     if (!OTValue::sendDiscovery(FPSTR(SETPOINT)))
         return false;
-    
-    haDisc.createSensor(F("Boiler fan speed actual"), FPSTR(ACTUAL));
+
+    haDisc.createSensor(F("Boiler fan speed actual"), makeEntityId(ACTUAL));
     haDisc.setUnit(FPSTR(HA_UNIT_HZ));
     return OTValue::sendDiscovery(FPSTR(ACTUAL));
 }
 
 
 OTValueFlameCurrent::OTValueFlameCurrent():
-        OTValueFloat(FlameCurrent, 30, PSTR("Flame current")) {
+        OTValueIFloat(FlameCurrent, 30, PSTR("Flame current")) {
 }
 
 bool OTValueFlameCurrent::sendDiscovery() {
@@ -1049,7 +1188,7 @@ void BrandInfo::init(const bool enabled) {
 }
 
 bool BrandInfo::process() {
-    if (isSet() || !enabled) 
+    if (isSet() || !enabled)
         return false;
 
     unsigned long req = OpenTherm::buildRequest(OpenThermMessageType::READ_DATA, id, strlen(buf) << 8);

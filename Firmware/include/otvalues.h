@@ -8,10 +8,6 @@
 /*
    Class 1 : Control and Status Information
 ID	Msg SV  TV  LV  Name
-0	R-	*   *   *   Master status
-1	W	-   *   -   Control Setpoint (Tset)
-5	R	*   -   *   ASF-flags / OEM-fault-code
-8	-W	-   *   -   Control Setpoint 2 (TsetCH2)
 70	R-	*   *   *   Master status ventilation/heat-recovery
 71	W	-   *   -   Vset / Relative ventilation position
 72  R-  *   -   *   ASF-flags / OEM-fault-code (ventilation/heat-recovery)
@@ -23,8 +19,6 @@ ID	Msg SV  TV  LV  Name
 
    Class 2 : Configuration Information
 ID	Msg	Name
-2	-W	-   *   -   Master configuration
-3	R-	*   -   *   Slave configuration
 74	R-	Configuration ventilation/heat-recovery
 75	R-	*   -   *   OpenTherm version ventilation/heat-recovery
 76  R-  *   -   *   Ventilation / heat-recovery product version number and type
@@ -38,16 +32,8 @@ ID	Msg	Name
 126	-W	-   *   -   Master product version number and type
 127 R-  *   -   *   Slave product version number and type
 
-   Class 3 : Remote Request
-ID	Msg	Name
-4	-W	Remote Request
-
    Class 4 : Sensor and Informational Data
 ID	Msg	Name
-16	-W	-   *   -   Room Setpoint
-17	R-	*   -   *   Relative Modulation Level
-18	R-	*   -   *   CH water pressure
-19	R-	*   -   *   DHW flow rate
 20	RW	-   *   -   Day of Week & Time of Day
 21	RW	-   *   -   Date
 22	RW	-   *   -   Year
@@ -96,8 +82,6 @@ ID	Msg	Name
 
    Class 5 : Remote Boiler Parameters
 ID	Msg	Name
-6	R-	*   -   *   Remote-parameter transfer-enable flags
-
 48	R-	*   -   *   DHW setpoint upper/lower bound
 49	R-	*   -   *   max CH setpoint upper/lower bound
 56	RW	-   *   -   DHW Setpoint
@@ -125,10 +109,6 @@ ID	Msg	Name
 
    Class 8 : Control of Special Applications
 ID	Msg	Name
-7	-W	Cooling control signal
-9	R-	*   -   *   Remote Override Room Setpoint
-14	-W	-   *   -   Maximum relative modulation level setting
-15	R-	*   -   *   Maximum boiler capacity & Minimum modulation level
 39  R-  *   -   *   Remote Override Room Setpoint 2
 99	RW	Remote Override Operating Mode Heating
 100	R-	*   -   *   Remote Override Room Setpoint function
@@ -143,12 +123,16 @@ protected:
     virtual bool sendDiscovery();
     bool sendDiscovery(String field);
     PGM_P getName() const;
+    Mqtt::ValueTemplateType getValueTemplateType() const;
+    void setAvailability();
+    bool stepNumSet(const bool inc);
+    String makeEntityId(PGM_P field);
     const OpenThermMessageID id;
     uint16_t value;
     bool enabled;
     bool discFlag;
     bool setFlag;
-    uint32_t numSet;
+    int32_t numSet;
     OpenThermMessageType lastMsgResult;
     PGM_P haName;
     PGM_P entityCategory;
@@ -164,9 +148,12 @@ public:
     void getJson(JsonObject &obj, const bool addResult = false) const;
     void getStatus(JsonObject &obj) const;
     virtual void init(const bool enabled);
+    bool isEnabled() const;
     void unset();
+    void requestRefresh();
     void setTimeout();
     static OTValue* getSlaveValue(const OpenThermMessageID id);
+    static OTValue* getSlaveValue(const String otname);
     static OTValue* getMasterValue(const OpenThermMessageID id);
     static OTValue* getroomUnitValue(const OpenThermMessageID id);
     bool isSlaveValue() const;
@@ -175,12 +162,14 @@ public:
     static void setTexhaustAsFloat(bool asFloat);
     void refreshDisc();
     bool isSet() const;
+    static bool isSet(const OpenThermMessageID id);
     bool hasReply() const;
     OpenThermMessageType getLastMsgResult() const;
     static class OTValueStatus *status; // for quick access
     static class OTValueSlaveConfigMember *slaveConfig; // for quick access
     static class OTValueVentSlaveConfigMember *ventSlaveConfig; // for quick access
     static bool isDataMessage(const OpenThermMessageID id, const OpenThermMessageType ty);
+    virtual bool isDataMessage(const OpenThermMessageType mt) const;
 };
 
 class OTValueu16: public OTValue {
@@ -212,15 +201,26 @@ public:
     OTValueBufSize(const OpenThermMessageID id);
 };
 
-class OTValueFloat: public OTValue {
+
+class OTValueIFloat: public OTValue {
 private:
     void getValue(JsonVariant var) const override;
 public:
-    OTValueFloat(const OpenThermMessageID id, const int interval, PGM_P haName=nullptr);
+    OTValueIFloat(const OpenThermMessageID id, const int interval, PGM_P haName=nullptr);
+    double getValue() const;
 };
 
 
-class OTValueFloatTemp: public OTValueFloat {
+class OTValueUFloat: public OTValue {
+private:
+    void getValue(JsonVariant var) const override;
+public:
+    OTValueUFloat(const OpenThermMessageID id, const int interval, PGM_P haName=nullptr);
+    double getValue() const;
+};
+
+
+class OTValueFloatTemp: public OTValueIFloat {
 private:
     bool sendDiscovery() override;
 public:
@@ -241,6 +241,7 @@ protected:
     void getValue(JsonVariant var) const override;
     bool sendDiscFlag(const Flag *flag, const bool enb);
     bool sendDiscovery() override;
+    bool hasBitSet(const uint8_t bit) const;
 };
 
 class OTValueStatus: public OTValueFlags {
@@ -260,16 +261,17 @@ public:
     bool getDhwActive() const;
     bool getCoolingActive() const;
 private:
-    const char *CH2_MODE PROGMEM = "ch2_mode";
-    const char *DHW_MODE PROGMEM = "dhw_mode";
-    const char *COOLING PROGMEM = "cooling";
-    const char *DIAGNOSTIC PROGMEM = "diagnostic";
-    const char *FAULT PROGMEM = "fault";
-    const Flag flags[7] PROGMEM = {
+    static constexpr PGM_P CH2_MODE PROGMEM = "ch2_mode";
+    static constexpr PGM_P DHW_MODE PROGMEM = "dhw_mode";
+    static constexpr PGM_P FLAME PROGMEM = "flame";
+    static constexpr PGM_P COOLING PROGMEM = "cooling";
+    static constexpr PGM_P DIAGNOSTIC PROGMEM = "diagnostic";
+    static constexpr PGM_P FAULT PROGMEM = "fault";
+    static constexpr Flag flags[7] PROGMEM = {
         {BIT_FAULT,         FAULT,          FAULT,          HA_DEVICE_CLASS_PROBLEM},
         {BIT_CH_MODE,       "ch_mode",      "heating",      HA_DEVICE_CLASS_RUNNING},
         {BIT_DHW_MODE,      DHW_MODE,       "DHW",          HA_DEVICE_CLASS_RUNNING},
-        {BIT_FLAME,         "flame",        "flame",        HA_DEVICE_CLASS_RUNNING},
+        {BIT_FLAME,         FLAME,          FLAME,          HA_DEVICE_CLASS_RUNNING},
         {BIT_COOLING,       COOLING,        COOLING,        HA_DEVICE_CLASS_RUNNING},
         {BIT_CH2_MODE,      CH2_MODE,       "heating 2",    HA_DEVICE_CLASS_RUNNING},
         {BIT_DIAGNOSTIC,    DIAGNOSTIC,     DIAGNOSTIC,     HA_DEVICE_CLASS_PROBLEM}
@@ -292,10 +294,10 @@ public:
     };
     OTValueMasterStatus();
 private:
-    const char *DHW_ENABLE PROGMEM = "dhw_enable";
-    const char *CH2_ENABLE PROGMEM = "ch2_enable";
-    const char *COOLING_ENABLE PROGMEM = "cooling_enable";
-    const Flag flags[7] PROGMEM = {
+    static constexpr PGM_P DHW_ENABLE PROGMEM = "dhw_enable";
+    static constexpr PGM_P CH2_ENABLE PROGMEM = "ch2_enable";
+    static constexpr PGM_P COOLING_ENABLE PROGMEM = "cooling_enable";
+    static constexpr Flag flags[7] PROGMEM = {
         {BIT_CH_ENABLE,         "ch_enable",        "CH enable",        nullptr},
         {BIT_DHW_ENABLE,        DHW_ENABLE,         "DHW enable",       nullptr},
         {BIT_COOLING_ENABLE,    COOLING_ENABLE,     "cooling enable",   nullptr},
@@ -311,7 +313,7 @@ protected:
 
 class OTValueVentStatus: public OTValueFlags {
 private:
-    const Flag flags[6] PROGMEM = {
+    static constexpr Flag flags[6] PROGMEM = {
         {0, "fault",        "fault",                HA_DEVICE_CLASS_PROBLEM},
         {1, "vent_active",  "Ventilation active",   HA_DEVICE_CLASS_RUNNING },
         {2, "bypass_open",  "Bypass open",          HA_DEVICE_CLASS_OPENING},
@@ -333,7 +335,7 @@ public:
     };
     OTValueVentMasterStatus();
 private:
-    const Flag flags[4] PROGMEM = {
+    static constexpr Flag flags[4] PROGMEM = {
         {BIT_VENT_ENABLE,       "vent_enable"},
         {BIT_OPEN_BYPASS,       "open_bypass"},
         {BIT_AUTO_BYPASS,       "auto_bypass"},
@@ -343,37 +345,66 @@ protected:
     bool sendDiscovery() override;
 };
 
-class OTValueSlaveConfigMember: public OTValueFlags {
+
+class OTValueConfigMember: public OTValueFlags {
+public:
+    OTValueConfigMember(const OpenThermMessageID id, const int interval, const Flag *flagtable, const uint8_t numFlags);
 private:
     void getValue(JsonVariant var) const override;
-    const Flag flags[7] PROGMEM = {
-        {8, "dhw_present",              "DHW present",              nullptr},
-        {9, "ctrl_type",                "Control type on/off",      nullptr},
-        {10, "cooling_config",          "Cooling supported",        nullptr},
-        {11, "dhw_config",              "DHW storage",              nullptr},
-        {12, "master_lowoff_pumpctrl",  "Master pump ctrl allowed", nullptr},
-        {13, "ch2_present",             "CH2 present",              nullptr},
-        {15, "heat_cool_ctrl",          "Heat/Cool master ctrl",    nullptr},
-    };
+    static constexpr PGM_P KEY_MEMBERID PROGMEM = "memberId";
 protected:
-    bool sendDiscovery() override;
+    bool sendValueDiscoveries(const String &memberSensorName, const String &memberSensorId);
+};
+
+
+class OTValueSlaveConfigMember: public OTValueConfigMember {
 public:    
     OTValueSlaveConfigMember();
+    void setValue(OpenThermMessageType ty, uint16_t val) override;
+    bool hasFreshReport() const;
+    bool reportsCooling() const;
     bool hasDHW() const;
     bool hasCh(const uint8_t ch) const;
     bool hasCooling() const;
     // Raw decoded slave-config word. Note getValue(JsonVariant) in this class
     // hides OTValue's getValue() getter, so the raw word needs its own name.
     uint16_t rawValue() const { return value; }
+private:
+    unsigned long lastReport {0};
+    bool reportReceived {false};
+    enum {
+        BIT_DHW_PRESENT = 8,
+        BIT_CTRL_TYPE = 9,
+        BIT_COOLING_CONFIG = 10,
+        BIT_DHW_CONFIG = 11,
+        BIT_MASTER_LOWOFF_PUMPCTRL = 12,
+        BIT_CH2_PRESENT = 13,
+        BIT_HEAT_COOL_CTRL = 15
+    };
+    static constexpr Flag flags[7] PROGMEM = {
+        {BIT_DHW_PRESENT,               "dhw_present",             "DHW present",               nullptr},
+        {BIT_CTRL_TYPE,                 "ctrl_type",               "Control type on/off",       nullptr},
+        {BIT_COOLING_CONFIG,            "cooling_config",          "Cooling supported",         nullptr},
+        {BIT_DHW_CONFIG,                "dhw_config",              "DHW storage",               nullptr},
+        {BIT_MASTER_LOWOFF_PUMPCTRL,    "master_lowoff_pumpctrl",  "Master pump ctrl allowed",  nullptr},
+        {BIT_CH2_PRESENT,               "ch2_present",             "CH2 present",               nullptr},
+        {BIT_HEAT_COOL_CTRL,            "heat_cool_ctrl",          "Heat/Cool master ctrl",     nullptr},
+    };
+protected:
+    bool sendDiscovery() override;
 };
 
-class OTValueVentSlaveConfigMember: public OTValueFlags {
+class OTValueVentSlaveConfigMember: public OTValueConfigMember {
 private:
-    void getValue(JsonVariant var) const override;
-    const Flag flags[3] PROGMEM = {
-        {8, "type",                     "System type",              nullptr},
-        {9, "bypass",                   "Bypass present",           nullptr},
-        {10, "speed_control",           "Speed control",            nullptr},
+    enum {
+        BIT_TYPE = 8,
+        BIT_BYPASS = 9,
+        BIT_SPEED_CONTROL = 10
+    };
+    static constexpr Flag flags[3] PROGMEM = {
+        {BIT_TYPE,              "type",                 "System type",              nullptr},
+        {BIT_BYPASS,            "bypass",               "Bypass present",           nullptr},
+        {BIT_SPEED_CONTROL,     "speed_control",        "Speed control",            nullptr},
     };
 protected:
     bool sendDiscovery() override;
@@ -385,10 +416,20 @@ public:
 };
 
 
-class OTValueFaultFlags: public OTValueFlags {
+class OTValueASFFlags: public OTValueFlags {
+public:
+    OTValueASFFlags(const OpenThermMessageID id, const int interval, const Flag *flagtable, const uint8_t numFlags);
 private:
     void getValue(JsonVariant var) const override;
-    const Flag flags[6] PROGMEM = {
+    static constexpr PGM_P KEY_OEM_FAULT_CODE PROGMEM = "oem_fault_code";
+protected:
+    bool sendValueDiscoveries(const String &oemFaultSensorName, const String &oemFaultSensorId);
+};
+
+
+class OTValueFaultFlags: public OTValueASFFlags {
+private:
+    static constexpr Flag flags[6] PROGMEM = {
         {8, "service_request",      "service request",      HA_DEVICE_CLASS_PROBLEM},
         {9, "lockout_reset",        "lockout reset",        HA_DEVICE_CLASS_PROBLEM},
         {10, "low_water_pressure",  "low pressure",         HA_DEVICE_CLASS_PROBLEM},
@@ -396,23 +437,20 @@ private:
         {12, "air_pressure_fault",  "air pressure fault",   HA_DEVICE_CLASS_PROBLEM},
         {13, "water_over_temp",     "water over temp",      HA_DEVICE_CLASS_PROBLEM}
     };
-    const char *OEM_FAULT_CODE PROGMEM = "oem_fault_code";
     bool sendDiscovery() override;
 public:
     OTValueFaultFlags(const int interval);
 };
 
 
-class OTValueVentFaultFlags: public OTValueFlags {
+class OTValueVentFaultFlags: public OTValueASFFlags {
 private:
-    void getValue(JsonVariant var) const override;
-    const Flag flags[4] PROGMEM = {
+    static constexpr Flag flags[4] PROGMEM = {
         {8, "service_request",      "vent. service request",    HA_DEVICE_CLASS_PROBLEM},
         {9, "exhaust_fan_fault",    "exhaust fan fault",        HA_DEVICE_CLASS_PROBLEM},
         {10, "inlet_fan_fault",     "inlet fan fault",          HA_DEVICE_CLASS_PROBLEM},
         {11, "frost_protection",    "frost protection",         HA_DEVICE_CLASS_PROBLEM}
     };
-    const char *OEM_VENT_FAULT_CODE PROGMEM = "oem_vent_fault_code";
     bool sendDiscovery() override;
 public:
     OTValueVentFaultFlags(const int interval);
@@ -423,7 +461,7 @@ private:
     void getValue(JsonVariant var) const override;
     bool sendDiscovery() override;
 public:    
-    OTValueProductVersion(const OpenThermMessageID id, const int interval, PGM_P haName);
+    OTValueProductVersion(const OpenThermMessageID id, const int interval, PGM_P haName = nullptr);
 };
 
 class OTValueCapacityModulation: public OTValue {
@@ -440,8 +478,8 @@ public:
 class OTValueTempBounds: public OTValue {
 private:
     void getValue(JsonVariant var) const override;
-    const char *MAX = "max" PROGMEM;
-    const char *MIN = "min" PROGMEM;
+    const char *STRMAX = "max" PROGMEM;
+    const char *STRMIN = "min" PROGMEM;
     const char *namePrefix;
 protected:
     bool sendDiscovery() override;
@@ -449,12 +487,11 @@ public:
     OTValueTempBounds(const OpenThermMessageID id, const char *namePrefix);
 };
 
-class OTValueMasterConfig: public OTValueFlags {
+class OTValueMasterConfig: public OTValueConfigMember {
 private:
-    const Flag flags[1] PROGMEM = {
+    static constexpr Flag flags[1] PROGMEM = {
         {8, "smartPowerImplemented"},
     };
-    void getValue(JsonVariant var) const override;
 protected:
     bool sendDiscovery() override;
 public:    
@@ -463,7 +500,7 @@ public:
 
 class OTValueRemoteParameter: public OTValueFlags {
 private:
-    const Flag flags[4] PROGMEM = {
+    static constexpr Flag flags[4] PROGMEM = {
         {0, "dhw_setpoint_rw",      "DHW setpoint write",           nullptr},
         {1, "max_ch_setpoint_rw",   "Max. CH setpoint write",       nullptr},
         {8, "dhw_setpoint_trans",   "DHW setpoint transfer",        nullptr},
@@ -476,7 +513,7 @@ public:
 
 class OTValueRemoteOverrideFunction: public OTValueFlags {
 private:
-    const Flag flags[2] PROGMEM = {
+    static constexpr Flag flags[2] PROGMEM = {
         {0, "manual_change_priority"},
         {1, "program_change_priority"}
     };
@@ -506,7 +543,7 @@ public:
 };
 
 
-class OTValueHeatExchangerTemp: public OTValueFloat {
+class OTValueHeatExchangerTemp: public OTValueIFloat {
 protected:
     bool sendDiscovery() override;
 public:
@@ -526,7 +563,7 @@ public:
 };
 
 
-class OTValueFlameCurrent: public OTValueFloat {
+class OTValueFlameCurrent: public OTValueIFloat {
 protected:
     bool sendDiscovery() override;
 public:
@@ -545,9 +582,11 @@ public:
     void setValue(const OpenThermMessageType ty, const uint16_t val) override;
 };
 
-
-extern OTValue *slaveValues[56];
-extern OTValue *masterValues[20];
-extern OTValue *roomUnitValues[9];
+constexpr uint8_t NUM_SLAVE_VALUES = 56;
+constexpr uint8_t NUM_MASTER_VALUES = 20;
+constexpr uint8_t NUM_ROOM_UNIT_VALUES = 15;
+extern OTValue *slaveValues[NUM_SLAVE_VALUES];
+extern OTValue *masterValues[NUM_MASTER_VALUES];
+extern OTValue *roomUnitValues[NUM_ROOM_UNIT_VALUES];
 
 extern const char* getOTname(OpenThermMessageID id);

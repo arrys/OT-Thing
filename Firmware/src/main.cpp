@@ -38,13 +38,13 @@ void setup() {
     Serial.begin();
     Serial.setTxTimeoutMs(100);
 
-    devconfig.begin();
+    configTime(0, 0, PSTR("pool.ntp.org"));
 
     otcontrol.begin();
-    configMode = digitalRead(GPIO_CONFIG_BUTTON) == 0;
-    
-    configMode |= !netw.hasStoredWifiCredentials();
+    devconfig.begin();
 
+    configMode = digitalRead(GPIO_CONFIG_BUTTON) == 0;
+    configMode |= !netw.hasStoredWifiCredentials();
     if (configMode)
         statusLed.set(StatusLed::LED_CONFIG);
 
@@ -54,12 +54,9 @@ void setup() {
     BLESensor::begin();
     haDisc.begin();
     mqtt.begin();
-    configTime(devconfig.getTimezone(), 3600, PSTR("pool.ntp.org"));
 
     portal.begin(configMode);
-
     command.begin();
-
     esp_task_wdt_add(NULL);
 
 #ifdef DEBUG
