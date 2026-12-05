@@ -135,7 +135,7 @@ bool OtNetwork::startWps() {
         return false;
 
     wpsActive = true;
-    return esp_wifi_wps_start(0) == ESP_OK;
+    return esp_wifi_wps_start() == ESP_OK;
 }
 
 void OtNetwork::stopWps() {

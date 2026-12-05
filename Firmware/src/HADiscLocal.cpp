@@ -39,6 +39,10 @@ void OTThingHADiscovery::createTempSensor(String name, Mqtt::MqttTopic topic) {
     HADiscovery::createTempSensor(name, Mqtt::getTopicString(topic));
 }
 
+bool OTThingHADiscovery::publish() {
+    return publish(true);
+}
+
 bool OTThingHADiscovery::publish(const bool avail) {
     if (!avail)
         haDisc.clearDoc();

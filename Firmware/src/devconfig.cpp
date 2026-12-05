@@ -1,7 +1,7 @@
 #include <WiFi.h>
 #include <ESPmDNS.h>
 #include <esp_system.h>
-#include <mbedtls/sha256.h>
+#include <SHA2Builder.h>
 #include "devconfig.h"
 #include "mqtt.h"
 #include "otcontrol.h"
@@ -39,12 +39,11 @@ static String bytesToHex(const uint8_t *data, size_t len) {
 
 static String sha256Hex(const String &input) {
     uint8_t digest[32] = {0};
-    mbedtls_sha256_context ctx;
-    mbedtls_sha256_init(&ctx);
-    mbedtls_sha256_starts(&ctx, 0);
-    mbedtls_sha256_update(&ctx, reinterpret_cast<const uint8_t*>(input.c_str()), input.length());
-    mbedtls_sha256_finish(&ctx, digest);
-    mbedtls_sha256_free(&ctx);
+    SHA256Builder hash;
+    hash.begin();
+    hash.add(reinterpret_cast<const uint8_t*>(input.c_str()), input.length());
+    hash.calculate();
+    hash.getBytes(digest);
     return bytesToHex(digest, sizeof(digest));
 }
 
