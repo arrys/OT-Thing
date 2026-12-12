@@ -448,7 +448,7 @@ bool OTValue::stepNumSet(const bool inc) {
             numSet--;
         }
     }
-    return (numSet > -3);;
+    return numSet > -3;
 }
 
 String OTValue::makeEntityId(PGM_P field) {
@@ -506,6 +506,12 @@ bool OTValue::isDataMessage(const OpenThermMessageType mt) const {
 void OTValue::setValue(const OpenThermMessageType ty, const uint16_t val) {
     bool disc = false;
 
+    if (ty == OpenThermMessageType::DATA_INVALID) {
+        // The ID exists. Invalidate the sample without disabling future reads.
+        lastMsgResult = ty;
+        setFlag = false;
+        return;
+    }
     if (isDataMessage(ty)) {
         value = val;
         setFlag = true;
@@ -540,7 +546,6 @@ void OTValue::setMsgResult(const OpenThermMessageType ty) {
     lastMsgResult = ty;
 
     switch (ty) {
-        case OpenThermMessageType::DATA_INVALID:
         case OpenThermMessageType::UNKNOWN_DATA_ID:
             if (!stepNumSet(false))
                 enabled = false;
@@ -1188,6 +1193,8 @@ bool BrandInfo::process() {
 
 void BrandInfo::setValue(const OpenThermMessageType ty, const uint16_t val) {
     lastMsgResult = ty;
+    if (ty == OpenThermMessageType::DATA_INVALID)
+        return;
     numSet++;
 
     if (ty == OpenThermMessageType::READ_ACK) {

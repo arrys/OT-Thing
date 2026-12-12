@@ -1,4 +1,4 @@
-#include "OpenThermFrame.h"
+#include "otprotocol.h"
 #include <cassert>
 #include <cstdio>
 
@@ -51,8 +51,49 @@ static void fixedPoint() {
         assert(Frame::fixed88(Frame::getFloat(word)) == word);
 }
 
+static void conversations() {
+    using enum OpenThermResponseStatus;
+    OTProtocol::Exchange exchange;
+    const auto request = Frame::buildRequest(READ_DATA, Tboiler);
+    const auto reply = Frame::buildResponse(READ_ACK, Tboiler, 0x2280);
+    assert(!exchange.accept(reply, SUCCESS));
+    exchange.start(request, true);
+    assert(!exchange.accept(reply, INVALID)); // hardware framing error, even with valid bits
+    assert(!exchange.accept(reply, SUCCESS));
+    exchange.start(request, true);
+    assert(!exchange.accept(reply ^ 1, SUCCESS));
+    exchange.start(request, true);
+    assert(!exchange.accept(Frame::buildResponse(READ_ACK, Toutside, 0), SUCCESS));
+    exchange.start(request, true);
+    assert(exchange.accept(Frame::buildResponse(DATA_INVALID, Tboiler, 0), SUCCESS));
+    assert(exchange.relay());
+    exchange.start(request, false);
+    assert(exchange.accept(reply, SUCCESS) && !exchange.relay());
+    exchange.start(request, true);
+    assert(!exchange.accept(reply, TIMEOUT));
+    assert(!exchange.accept(reply, SUCCESS));
+}
+
+static void roomUnit() {
+    using OTProtocol::roomWriteResult;
+    assert(roomWriteResult(TSet, WRITE_DATA, 0x6400) == WRITE_ACK);
+    assert(roomWriteResult(TSet, WRITE_DATA, 0x6401) == DATA_INVALID);
+    assert(roomWriteResult(TsetCH2, WRITE_DATA, 0xffff) == DATA_INVALID);
+    assert(roomWriteResult(MaxRelModLevelSetting, WRITE_DATA, 0x3200) == WRITE_ACK);
+    assert(roomWriteResult(Tr, WRITE_DATA, 0xfac0) == WRITE_ACK);
+    assert(roomWriteResult(TSet, INVALID_DATA, 0) == DATA_INVALID);
+    assert(roomWriteResult(Status, WRITE_DATA, 0) == UNKNOWN_DATA_ID);
+    assert(roomWriteResult(Tboiler, WRITE_DATA, 0) == UNKNOWN_DATA_ID);
+    assert(roomWriteResult(static_cast<OpenThermMessageID>(254), INVALID_DATA, 0) == UNKNOWN_DATA_ID);
+    assert(OTProtocol::readResult(false, false) == UNKNOWN_DATA_ID);
+    assert(OTProtocol::readResult(true, false) == DATA_INVALID);
+    assert(OTProtocol::readResult(true, true) == READ_ACK);
+}
+
 int main() {
     frames();
+    conversations();
+    roomUnit();
     statusParity();
     fixedPoint();
     puts("OpenTherm tests passed");

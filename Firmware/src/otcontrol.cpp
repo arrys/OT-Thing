@@ -15,10 +15,7 @@ using enum OpenThermMessageID;
 
 OTControl otcontrol;
 
-// Clamp a value decoded off the OpenTherm bus to a plausible range.
-// getFloat() can return up to +/-255 for any 16 bit payload, so an unclamped
-// write from a room unit (or any master in repeater mode) would otherwise feed
-// e.g. 255 C into the heating curve and the boiler setpoint.
+// Keep protocol values within the operating range of each local control.
 static double clipOt(const double v, const double lo, const double hi) {
     if (isnan(v))
         return lo;
@@ -114,7 +111,7 @@ void OTControl::OTInterface::onReceive(const char source, const unsigned long ms
     lastRx = millis();
 }
 
-void OTControl::OTInterface::sendResponse(const char source, const unsigned long msg) {
+bool OTControl::OTInterface::sendResponse(const char source, const unsigned long msg) {
     uint32_t temp = millis();
 
     while (true) {
@@ -124,10 +121,10 @@ void OTControl::OTInterface::sendResponse(const char source, const unsigned long
 
             txCount++;
             lastTx = millis();
-            break;
+            return true;
         }
         if (millis() - temp > 300)
-            break;
+            return false;
 
         hal.process();
         yield();
@@ -454,7 +451,7 @@ bool OTControl::sendRequest(const char source, const unsigned long msg) {
     // Only cache the value and light the TX LED when the frame really went out,
     // otherwise the cached master value and the LED claim data never sent.
     if (sent)
-        lastMsgId = OpenTherm::getDataID(msg);
+        exchange.start(msg, source == 0 && otMode == OTMODE_REPEATER);
     if (sent && isMaster()) {
         OTValue *val = OTValue::getMasterValue(OpenTherm::getDataID(msg));
         if (val) {
@@ -468,7 +465,8 @@ bool OTControl::sendRequest(const char source, const unsigned long msg) {
 }
 
 void OTControl::sendResponse(const unsigned long msg, const char source) {
-    slave.sendResponse(source, msg);
+    if (!slave.sendResponse(source, msg))
+        return;
     OTValue *val = OTValue::getroomUnitValue(OpenTherm::getDataID(msg));
     if (val) {
         const auto mt = OpenTherm::getMessageType(msg);
@@ -480,7 +478,8 @@ void OTControl::setOtValue(OTValue *otval, const OpenThermMessageType mt, const 
     if (otval) {
         otval->setValue(mt, data);
         const OpenThermMessageID id = otval->getId();
-        if (otval->isDataMessage(mt) || (id == TrSet)) { // roomunit "RAM 786" sends TrSet as READ command (out of spec!)
+        // RAM 786 room units send the setpoint in a read request.
+        if (otval->isDataMessage(mt) || (id == TrSet && mt == OpenThermMessageType::READ_DATA)) {
             const double d = OpenTherm::getFloat(data);
             switch (id) {
             case Toutside:
@@ -490,16 +489,12 @@ void OTControl::setOtValue(OTValue *otval, const OpenThermMessageType mt, const 
                 returnTemp[0].set(clipOt(d, 0, 100), Sensor::SOURCE_OT);
                 break;
             case Tr:
-                roomTemp[0].set(clipOt(d, 0, 50), Sensor::SOURCE_OT);
+            case TrCH2:
+                roomTemp[id == TrCH2].set(clipOt(d, 0, 50), Sensor::SOURCE_OT);
                 break;
             case TrSet:
-                roomSetPoint[0].set(clipOt(d, 5, 35), Sensor::SOURCE_OT);
-                break;
-            case TrCH2:
-                roomTemp[1].set(clipOt(d, 0, 50), Sensor::SOURCE_OT);
-                break;
             case TrSetCH2:
-                roomSetPoint[1].set(clipOt(d, 5, 35), Sensor::SOURCE_OT);
+                roomSetPoint[id == TrSetCH2].set(clipOt(d, 5, 35), Sensor::SOURCE_OT);
                 break;
             default:
                 break;
@@ -518,83 +513,43 @@ void OTControl::startScanIds() {
 }
 
 void OTControl::OnRxMaster(const unsigned long msg, const OpenThermResponseStatus status) {
-    if (status == OpenThermResponseStatus::TIMEOUT) {
-        master.timeoutCount++;
-        portal.textAll(F("RX master timeout"));
+    using enum OpenThermMessageType;
+    if (!exchange.accept(msg, status)) {
+        if (status == OpenThermResponseStatus::TIMEOUT) {
+            master.timeoutCount++;
+            portal.textAll(F("RX master timeout"));
+        } else {
+            master.invalidCount++;
+            command.sendOtEvent('E', msg);
+        }
         return;
     }
 
-    // we received response from connected slave (boiler, ventilation, solar storage)
-    auto id = OpenTherm::getDataID(msg);
-    auto mt = OpenTherm::getMessageType(msg);
-    auto *otval = OTValue::getSlaveValue(id);
-    unsigned long newMsg = msg;
-
-    switch (mt) {
-    case OpenThermMessageType::READ_DATA:
-    case OpenThermMessageType::WRITE_DATA: {
-        String log = F("RX master invalid: 0x");
-        log += String(msg, HEX);
-        portal.textAll(log);
-        return;
-    }
-    default:
-        break;
+    const auto id = OpenTherm::getDataID(msg);
+    const auto mt = OpenTherm::getMessageType(msg);
+    const auto requestType = exchange.type();
+    uint32_t reply = msg;
+    if (exchange.relay() && otMode == OTMODE_REPEATER && !bypass) {
+        // Preserve negative replies. Never turn a failed conversation into an ACK.
+        double t;
+        if (id == Toutside && mt == READ_ACK && !outsideTemp.isOtSource() && outsideTemp.get(t))
+            reply = OpenTherm::buildResponse(mt, id, OpenTherm::fixed88(t));
+        if (id == TdhwSet && (mt == READ_ACK || mt == WRITE_ACK))
+            reply = OpenTherm::buildResponse(mt, id, OpenTherm::fixed88(dhwControl.getSetpointRU()));
+        sendResponse(reply);
     }
 
-    if (otMode == OTMODE_REPEATER) {
-        // forward reply from boiler to room unit
-        // replies can be modified here
-
-        switch (id) {
-        case Toutside: {
-            double ost;
-            if ( !outsideTemp.isOtSource() && outsideTemp.get(ost) && (mt != OpenThermMessageType::WRITE_ACK) )
-                newMsg = OpenTherm::buildResponse(OpenThermMessageType::READ_ACK, id, OpenTherm::fixed88(ost));
-            break;
-        }
-        case TdhwSet: {
-            // roomunit tried to read/write dhw set temp. Catch it in order to force writing DHW setpoint by roomunit.
-            newMsg = OpenTherm::buildResponse(mt, id, OpenTherm::fixed88(dhwControl.getSetpointRU()));
-            break;
-        }
-        default:
-            break;
-        }
-
-        sendResponse(newMsg);
+    master.onReceive(reply == msg ? 'B' : 'A', reply);
+    if (requestType == READ_DATA) {
+        if (auto *val = OTValue::getSlaveValue(id))
+            setOtValue(val, mt, reply & 0xffff);
+        else if (mt == READ_ACK)
+            extraValues[id] = msg & 0xffff;
     }
-
-    char c;
-    if ((status == OpenThermResponseStatus::INVALID) && (otMode != OTMODE_REPEATER))
-        c = 'E';
-    else
-        c = (newMsg == msg) ? 'B' : 'A';
-    master.onReceive(c, newMsg);
-
-    // Keep malformed frames out of the OTValue caches and temperature sensors.
-    if (status == OpenThermResponseStatus::INVALID) {
-        master.invalidCount++;
-        return;
+    if (requestType != READ_DATA || id == Status || id == StatusVentilationHeatRecovery) {
+        if (auto *val = OTValue::getMasterValue(id))
+            val->setMsgResult(mt);
     }
-
-    if (isMaster() && (lastMsgId != id)) {
-        portal.textAll("ID mismatch!");
-        return;
-    }
-
-    if (otval)
-        setOtValue(otval, mt, newMsg & 0xFFFF);
-    else {
-        if (mt == OpenThermMessageType::READ_ACK) {
-            extraValues[id] = msg & 0xFFFF;
-            portal.textAll(F("no slave val!"));
-        }
-    }
-
-    otval = OTValue::getMasterValue(id);
-    if (otval)
-        otval->setMsgResult(mt);
 }
 
 unsigned long OTControl::buildBrandResponse(const OpenThermMessageID id, const String &str, const uint8_t idx) {
@@ -606,269 +561,184 @@ unsigned long OTControl::buildBrandResponse(const OpenThermMessageID id, const S
 }
 
 void OTControl::OnRxSlave(const unsigned long msg, const OpenThermResponseStatus status) {
-    if (status == OpenThermResponseStatus::INVALID) {
+    if (status != OpenThermResponseStatus::SUCCESS || !OpenTherm::isValidRequest(msg)) {
         slave.invalidCount++;
         return;
     }
 
-    // we received a request from connected room unit
-
-    auto id = OpenTherm::getDataID(msg);
-    auto mt = OpenTherm::getMessageType(msg);
-    unsigned long newMsg = msg;
-
-    switch (mt) {
-    case OpenThermMessageType::READ_DATA:
-    case OpenThermMessageType::WRITE_DATA: {
-        break;
-    }
-    default:
-        String log = F("RX slave invalid: 0x");
-        log += String(msg, HEX);
-        portal.textAll(log);
+    if (otMode == OTMODE_REPEATER) {
+        relayRequest(msg);
         return;
     }
 
-    switch (otMode) {
-    case OTMODE_MASTER:
-    case OTMODE_MASTER_SLAVE: {
-        unsigned long resp = OpenTherm::buildResponse(OpenThermMessageType::UNKNOWN_DATA_ID, id, 0x0000);
-        slave.onReceive('S', msg);
-        OTValue *otval = OTValue::getSlaveValue(id);
+    slave.onReceive('S', msg);
+    if (OpenTherm::getMessageType(msg) == OpenThermMessageType::READ_DATA)
+        replyToRead(msg);
+    else
+        replyToWrite(msg);
+}
 
-        switch (mt) {
-        case OpenThermMessageType::READ_DATA: {
-            switch (id) {
-            case Toutside: {
-                double t;
-                if (outsideTemp.get(t))
-                    resp = OpenTherm::buildResponse(OpenThermMessageType::READ_ACK, id, OpenTherm::fixed88(t));
-                break;
-            }
+void OTControl::replyToRead(uint32_t msg) {
+    const auto id = OpenTherm::getDataID(msg);
+    auto *otval = OTValue::getSlaveValue(id);
+    auto resp = OpenTherm::buildResponse(OpenThermMessageType::DATA_INVALID, id, 0);
+    switch (id) {
+    case Toutside: {
+        double t;
+        if (outsideTemp.get(t))
+            resp = OpenTherm::buildResponse(OpenThermMessageType::READ_ACK, id, OpenTherm::fixed88(t));
+        break;
+    }
 
-            case TdhwSet: {
-                double tmp = dhwControl.getSetpointRU();
-                resp = OpenTherm::buildResponse(OpenThermMessageType::READ_ACK, id, OpenTherm::fixed88(tmp));
-                break;
-            }
+    case TdhwSet: {
+        double tmp = dhwControl.getSetpointRU();
+        resp = OpenTherm::buildResponse(OpenThermMessageType::READ_ACK, id, OpenTherm::fixed88(tmp));
+        break;
+    }
 
-            case DayTime: {
-                struct tm timeinfo;
-                if (getLocalTime(&timeinfo, 0)) {
-                    // OpenTherm DayTime day field is 1=Monday..7=Sunday, while
-                    // tm_wday is 0=Sunday..6=Saturday. Sunday is the only wrap.
-                    const uint16_t dow = (timeinfo.tm_wday == 0) ? 7 : timeinfo.tm_wday;
-                    const uint16_t tmp = (dow << 13) | (timeinfo.tm_hour << 8) | timeinfo.tm_min;
-                    resp = OpenTherm::buildResponse(OpenThermMessageType::READ_ACK, id, tmp);
-                }
-                break;
-            }
+    case DayTime:
+    case Date:
+    case Year: {
+        struct tm now;
+        if (getLocalTime(&now, 0)) {
+            const unsigned day = now.tm_wday == 0 ? 7 : now.tm_wday;
+            uint16_t data = now.tm_year + 1900;
+            if (id == DayTime)
+                data = (day << 13) | (now.tm_hour << 8) | now.tm_min;
+            else if (id == Date)
+                data = ((now.tm_mon + 1) << 8) | now.tm_mday;
+            resp = OpenTherm::buildResponse(OpenThermMessageType::READ_ACK, id, data);
+        }
+        break;
+    }
 
-            case Date: {
-                struct tm timeinfo;
-                if (getLocalTime(&timeinfo, 0)) {
-                    const uint16_t tmp = ((timeinfo.tm_mon + 1) << 8) | timeinfo.tm_mday;
-                    resp = OpenTherm::buildResponse(OpenThermMessageType::READ_ACK, id, tmp);
-                }
-                break;
-            }
+    case Brand: {
+        String brand = PSTR(SLAVE_BRAND);
+        resp = buildBrandResponse(id, brand, msg >> 8);
+        break;
+    }
 
-            case Year: {
-                struct tm timeinfo;
-                if (getLocalTime(&timeinfo, 0)) {
-                    const uint16_t tmp = timeinfo.tm_year + 1900;
-                    resp = OpenTherm::buildResponse(OpenThermMessageType::READ_ACK, id, tmp);
-                }
-                break;
-            }
+    case BrandVersion: {
+        String brandVersion = PSTR(BUILD_VERSION);
+        resp = buildBrandResponse(id, brandVersion, msg >> 8);
+        break;
+    }
 
-            case Brand: {
-                String brand = PSTR(SLAVE_BRAND);
-                resp = buildBrandResponse(id, brand, msg >> 8);
-                break;
-            }
+    case BrandSerialNumber: {
+        String mac = WiFi.macAddress();
+        resp = buildBrandResponse(id, mac, msg >> 8);
+        break;
+    }
 
-            case BrandVersion: {
-                String brandVersion = PSTR(BUILD_VERSION);
-                resp = buildBrandResponse(id, brandVersion, msg >> 8);
-                break;
-            }
+    case Status: {
+        // respond with masterstatus from roomunit and slavestatus from boiler
+        uint16_t data = (msg & 0xFF00) | (otval->getValue() & 0x00FF);
+        resp = OpenTherm::buildResponse(OpenThermMessageType::READ_ACK, id, data);
+        chcontrol[0].ovrdOn.value = (msg & (1<<OTValueMasterStatus::BIT_CH_ENABLE)) != 0;
+        chcontrol[1].ovrdOn.value = (msg & (1<<OTValueMasterStatus::BIT_CH2_ENABLE)) != 0;
+        dhwControl.setOnRU((msg & (1<<OTValueMasterStatus::BIT_DHW_ENABLE)) != 0);
+        break;
+    }
 
-            case BrandSerialNumber: {
-                String mac = WiFi.macAddress();
-                resp = buildBrandResponse(id, mac, msg >> 8);
-                break;
-            }
+    case Tret: {
+        double t;
+        if (returnTemp[0].get(t))
+            resp = OpenTherm::buildResponse(OpenThermMessageType::READ_ACK, id, OpenTherm::fixed88(t));
+        break;
+    }
 
-            case Status: {
-                // respond with masterstatus from roomunit and slavestatus from boiler
-                uint16_t data = (msg & 0xFF00) | (otval->getValue() & 0x00FF);
-// Always READ_ACK: getLastMsgResult() can still hold RESERVED or
-                // an error type from an earlier exchange, and isValidResponse()
-                // rejects anything that is not READ_ACK/WRITE_ACK/
-                // UNKNOWN_DATA_ID, so the room unit would see a timeout instead
-                // of the boiler status.
-                resp = OpenTherm::buildResponse(OpenThermMessageType::READ_ACK, id, data);
-                chcontrol[0].ovrdOn.value = (msg & (1<<OTValueMasterStatus::BIT_CH_ENABLE)) != 0;
-                chcontrol[1].ovrdOn.value = (msg & (1<<OTValueMasterStatus::BIT_CH2_ENABLE)) != 0;
-                dhwControl.setOnRU((msg & (1<<OTValueMasterStatus::BIT_DHW_ENABLE)) != 0);
-                break;
-            }
+    default: {
+        const bool available = otval && otval->isEnabled() && otval->isSet();
+        const auto result = OTProtocol::readResult(otval && otval->isEnabled(), available);
+        resp = OpenTherm::buildResponse(result, id, available ? otval->getValue() : 0);
+        break;
+    }
+    }
+    sendResponse(resp, 'P');
+    setOtValue(OTValue::getroomUnitValue(id), OpenThermMessageType::READ_DATA, msg & 0xffff);
+}
 
-            case Tret: {
-                double t;
-                if (returnTemp[0].get(t))
-                    resp = OpenTherm::buildResponse(OpenThermMessageType::READ_ACK, id, OpenTherm::fixed88(t));
-                break;
-            }
+void OTControl::replyToWrite(uint32_t msg) {
+    const auto id = OpenTherm::getDataID(msg);
+    const auto mt = OpenTherm::getMessageType(msg);
+    const uint16_t data = msg & 0xffff;
+    const auto result = OTProtocol::roomWriteResult(id, mt, data);
+    const bool accepted = result == OpenThermMessageType::WRITE_ACK;
+    sendResponse(OpenTherm::buildResponse(result, id, accepted ? data : 0), 'P');
+    if (!accepted)
+        return;
 
-            default: {
-                if (otval != nullptr) {
-                    if (otval->hasReply())
-                        resp = OpenTherm::buildResponse(OpenThermMessageType::READ_ACK, id, otval->getValue());
-                }
-                else {
-                    otval = OTValue::getMasterValue(id);
-                    if (otval != nullptr) {
-                        if (otval->isSet())
-                            resp = OpenTherm::buildResponse(OpenThermMessageType::READ_ACK, id, otval->getValue());
-                    }
-                }
-                break;
-            }
-            }
+    if (id == TSet || id == TsetCH2) {
+        const unsigned ch = id == TsetCH2;
+        chcontrol[ch].ovrdTemp.value = OpenTherm::getFloat(data);
+        if (chcontrol[ch].ovrdTemp.active)
+            setBoilerRequest[ch].force();
+    } else if (id == TdhwSet) {
+        dhwControl.setSetpointRU(otFloat(msg, 5, 80));
+    }
+    setOtValue(OTValue::getroomUnitValue(id), mt, data);
+}
 
-            sendResponse(resp, 'P');
+void OTControl::relayRequest(uint32_t msg) {
+    const auto id = OpenTherm::getDataID(msg);
+    const auto mt = OpenTherm::getMessageType(msg);
+    uint32_t newMsg = msg;
+    // forward received request to boiler
+    // data to boiler can be modified here
+    bool noForward = false;
+    if (OTValue::isDataMessage(id, mt)) {
+        switch (id) {
+        case TSet:
+        case TsetCH2: {
+            auto &ch = chcontrol[id == TsetCH2];
+            if (ch.ovrdTemp.active)
+                newMsg = OpenTherm::buildRequest(mt, id, OpenTherm::temperatureToData(ch.getFlow()));
             break;
         }
 
-        case OpenThermMessageType::WRITE_DATA: {
-            resp = OpenTherm::buildResponse(OpenThermMessageType::WRITE_ACK, id, msg & 0xFFFF);
-            sendResponse(resp, 'P');
-
-            switch (id) {
-            case TSet: {
-                chcontrol[0].ovrdTemp.value = otFloat(msg, 0, 100);
-                if (chcontrol[0].ovrdTemp.active)
-                    setBoilerRequest[0].force();
-                break;
+        case TdhwSet:
+            dhwControl.setSetpointRU(otFloat(msg, 5, 80));
+            if (noDhwSet) {
+                noForward = true;
+                sendResponse(OpenTherm::buildResponse(OpenThermMessageType::WRITE_ACK, id, msg & 0xFFFF), 'P');
             }
-            case TsetCH2: {
-                chcontrol[1].ovrdTemp.value = otFloat(msg, 0, 100);
-                if (chcontrol[1].ovrdTemp.active)
-                    setBoilerRequest[1].force();
-                break;
+            else
+                newMsg = OpenTherm::buildRequest(mt, id, OpenTherm::temperatureToData(dhwControl.getTemp()));
+            break;
+
+        case Status:
+            for (int i=0; i<NUM_HEATCIRCUITS; i++) {
+                if (chcontrol[i].ovrdOn.active) {
+                    const uint8_t bit = (i == 0) ? OTValueMasterStatus::BIT_CH_ENABLE : OTValueMasterStatus::BIT_CH2_ENABLE;
+                    if (chcontrol[i].getChOn())
+                        newMsg |= 1<<bit; // CHx enable
+                    else
+                        newMsg &= ~(1<<bit); // CHx disable
+                }
             }
 
-            case TrSet:
-                roomSetPoint[0].set(otFloat(msg, 5, 35), Sensor::SOURCE_OT);
-                break;
+            dhwControl.setOnRU((msg & (1<<OTValueMasterStatus::BIT_DHW_ENABLE)) != 0);
+            if (dhwControl.getOn())
+                newMsg |= 1<<OTValueMasterStatus::BIT_DHW_ENABLE; // DHW enable
+            else
+                newMsg &= ~(1<<OTValueMasterStatus::BIT_DHW_ENABLE); // DHW disable
 
-            case TrSetCH2:
-                roomSetPoint[1].set(otFloat(msg, 5, 35), Sensor::SOURCE_OT);
-                break;
+            newMsg = OpenTherm::buildRequest(OpenThermMessageType::READ_DATA, id, newMsg & 0xFFFF);
+            break;
 
-            case TdhwSet:
-                dhwControl.setSetpointRU(otFloat(msg, 5, 80));
-                break;
-
-            default:
-                break;
-            }
-        }
         default:
             break;
         }
-        break;
     }
 
-    case OTMODE_REPEATER: {
-        // forward received request to boiler
-        // data to boiler can be modified here
-        bool noForward = false;
-        if (OTValue::isDataMessage(id, mt)) {
-            switch (id) {
-            case TSet:
-                if (chcontrol[0].ovrdTemp.active)
-                    newMsg = OpenTherm::buildRequest(mt, id, OpenTherm::temperatureToData(chcontrol[0].getFlow()));
-                break;
-
-            case TsetCH2:
-                if (chcontrol[1].ovrdTemp.active)
-                    newMsg = OpenTherm::buildRequest(mt, id, OpenTherm::temperatureToData(chcontrol[1].getFlow()));
-                break;
-
-            case TdhwSet:
-                dhwControl.setSetpointRU(otFloat(msg, 5, 80));
-                if (noDhwSet) {
-                    noForward = true;
-                    sendResponse(OpenTherm::buildResponse(OpenThermMessageType::WRITE_ACK, id, msg & 0xFFFF), 'P');
-                }
-                else
-                    newMsg = OpenTherm::buildRequest(mt, id, OpenTherm::temperatureToData(dhwControl.getTemp()));
-                break;
-
-            case Status:
-                for (int i=0; i<NUM_HEATCIRCUITS; i++) {
-                    if (chcontrol[i].ovrdOn.active) {
-                        const uint8_t bit = (i == 0) ? OTValueMasterStatus::BIT_CH_ENABLE : OTValueMasterStatus::BIT_CH2_ENABLE;
-                        if (chcontrol[i].getChOn())
-                            newMsg |= 1<<bit; // CHx enable
-                        else
-                            newMsg &= ~(1<<bit); // CHx disable
-                    }
-                }
-
-                dhwControl.setOnRU((msg & (1<<OTValueMasterStatus::BIT_DHW_ENABLE)) != 0);
-                if (dhwControl.getOn())
-                    newMsg |= 1<<OTValueMasterStatus::BIT_DHW_ENABLE; // DHW enable
-                else
-                    newMsg &= ~(1<<OTValueMasterStatus::BIT_DHW_ENABLE); // DHW disable
-
-                newMsg = OpenTherm::buildRequest(OpenThermMessageType::READ_DATA, id, newMsg & 0xFFFF);
-                break;
-
-            default:
-                break;
-            }
-        }
-
-        if (!noForward) {
-            slave.onReceive((msg == newMsg) ? 'T' : 'R', newMsg);
-            SemMaster sem(500);
-            if (sem)
-                sendRequest(0, newMsg);
-        }
-        break;
+    if (!noForward) {
+        slave.onReceive((msg == newMsg) ? 'T' : 'R', newMsg);
+        SemMaster sem(500);
+        if (sem && sendRequest(0, newMsg))
+            setOtValue(OTValue::getMasterValue(id), mt, newMsg & 0xffff);
     }
-
-    default:
-        break;
-    }
-
-    OTValue *otval = nullptr;
-    uint16_t data = msg & 0xFFFF;
-
-    switch (otMode) {
-    case OTMODE_MASTER:
-    case OTMODE_MASTER_SLAVE: {
-        otval = OTValue::getroomUnitValue(id);
-        break;
-    }
-    case OTMODE_REPEATER: {
-        otval = OTValue::getroomUnitValue(id); // update room unit value with original message from roomunit
-        if (otval)
-            otval->setValue(mt, msg & 0xFFFF);
-
-        otval = OTValue::getMasterValue(id);
-        data = newMsg & 0xFFFF;
-        break;
-    }
-    default:
-        break;
-    }
-
-    setOtValue(otval, mt, data);
+    if (auto *room = OTValue::getroomUnitValue(id))
+        room->setValue(mt, msg & 0xffff);
 }
 
 void OTControl::getJson(JsonObject &obj) {
@@ -1299,12 +1169,13 @@ bool OTControl::slaveRequest(SlaveRequestStruct &srs) {
         return false;
 
     unsigned long req = OpenTherm::buildRequest(srs.typeReq, srs.idReq, srs.dataReq);
-    sendRequest('T', req);
+    if (!sendRequest('T', req))
+        return false;
     sem.wait();
 
     unsigned long resp = master.hal.getLastResponse();
     srs.typeResp = OpenTherm::getMessageType(resp);
     srs.dataResp = resp & 0xFFFF;
 
-    return (master.hal.getLastResponseStatus() == OpenThermResponseStatus::SUCCESS);
+    return master.hal.getLastResponseStatus() == OpenThermResponseStatus::SUCCESS && OpenTherm::matches(req, resp);
 }

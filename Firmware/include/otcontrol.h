@@ -1,6 +1,7 @@
 #pragma once
 
 #include <OpenTherm.h>
+#include "otprotocol.h"
 #include <map>
 #include "ArduinoJson.h"
 #include "util.h"
@@ -21,11 +22,6 @@ struct SlaveRequestStruct {
     uint16_t dataResp;
 };
 
-extern struct OTTestItem {
-    OpenThermMessageID id;
-    uint16_t value;
-} loopbackTestData[51];
-
 class OTControl {
 friend class BrandInfo;
 friend class SemMaster;
@@ -42,6 +38,9 @@ public:
 private:
     void OnRxMaster(const unsigned long msg, const OpenThermResponseStatus status);
     void OnRxSlave(const unsigned long msg, const OpenThermResponseStatus status);
+    void replyToRead(uint32_t msg);
+    void replyToWrite(uint32_t msg);
+    void relayRequest(uint32_t msg);
     void masterPinIrq();
     void slavePinIrq();
     void hwYield();
@@ -82,7 +81,7 @@ private:
     } boilerCtrl;
     FlameStats flameStats;
     bool discFlag {true};
-    OpenThermMessageID lastMsgId;
+    OTProtocol::Exchange exchange;
     uint16_t id_scan {256};
     OTWRSetBoilerTemp setBoilerRequest[NUM_HEATCIRCUITS];
     OTWRMasterConfigMember setMasterConfigMember;
@@ -108,7 +107,7 @@ private:
         bool sendRequest(const char source, const unsigned long msg);
         void resetCounters();
         void onReceive(const char source, const unsigned long msg);
-        void sendResponse(const char source,const unsigned long msg);
+        bool sendResponse(char source, unsigned long msg);
         bool isConnected() const;
         void writeJson(JsonObject &obj) const;
     } master, slave;
