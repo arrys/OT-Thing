@@ -4504,8 +4504,8 @@
             hostname: "otthing",
             haPrefix: "homeassistant",
             slaveApp: 0, // 0 = heat/cool, 1 = ventilation, 2 = solar storage
-            otMode: 3, // Master + slave, matching the firmware default
-            bypass: false,
+            otMode: 3, // Leave bypass enabled until the installation is configured.
+            bypass: true,
             otDelay: 100,
             otResponseTimeout: 1000,
             timezone: "CET-1CEST,M3.5.0,M10.5.0/3",
@@ -9135,11 +9135,18 @@
                         default: settings.timezone = "CET-1CEST,M3.5.0,M10.5.0/3";
                     }
                 }
-                if (settings.otMode === 1 && settings.enableSlave === true && typeof settings.bypass !== "boolean")
-                    settings.otMode = 3;
-                if (Number.isInteger(settings.otMode) && ![1, 2, 3].includes(settings.otMode)) {
+                // Keep this migration in sync with OTProtocol::readPortConfig.
+                const legacy = !Object.hasOwn(settings, "bypass");
+                const validLegacy = settings.otMode === 2 || (settings.otMode === 1 &&
+                    (!Object.hasOwn(settings, "enableSlave") || typeof settings.enableSlave === "boolean"));
+                if (![1, 2, 3].includes(settings.otMode) ||
+                    (legacy ? !validLegacy : typeof settings.bypass !== "boolean")) {
                     settings.otMode = 3;
                     settings.bypass = true;
+                } else if (legacy) {
+                    if (settings.otMode === 1 && settings.enableSlave === true)
+                        settings.otMode = 3;
+                    settings.bypass = false;
                 }
                 delete settings.enableSlave;
             }

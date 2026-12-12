@@ -1,0 +1,21 @@
+[
+  [{}, 3, true],
+  [{"otMode": null}, 3, true],
+  [{"otMode": "1", "bypass": false}, 3, true],
+  [{"otMode": true}, 3, true],
+  [{"otMode": 1.5}, 3, true],
+  [{"otMode": 99, "bypass": false}, 3, true],
+  [{"otMode": 0}, 3, true],
+  [{"otMode": 4}, 3, true],
+  [{"otMode": 3}, 3, true],
+  [{"otMode": 1, "bypass": null}, 3, true],
+  [{"otMode": 3, "bypass": "true"}, 3, true],
+  [{"otMode": 1, "enableSlave": "true"}, 3, true],
+  [{"otMode": 1}, 1, false],
+  [{"otMode": 1, "enableSlave": false}, 1, false],
+  [{"otMode": 1, "enableSlave": true}, 3, false],
+  [{"otMode": 2}, 2, false],
+  [{"otMode": 1, "enableSlave": true, "bypass": false}, 1, false],
+  [{"otMode": 2, "bypass": true}, 2, true],
+  [{"otMode": 3, "bypass": false}, 3, false]
+]

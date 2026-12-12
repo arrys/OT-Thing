@@ -1,5 +1,6 @@
 #include <WiFi.h>
 #include "otcontrol.h"
+#include "otconfig.h"
 #include "auxInput.h"
 #include "command.h"
 #include "HADiscLocal.h"
@@ -984,9 +985,7 @@ void OTControl::setConfig(JsonObject &config) {
         yield();
     }
 
-    const auto [mode, bp] = OTProtocol::portConfig(
-        config[F("otMode")] | static_cast<int>(OTMODE_MASTER_SLAVE),
-        config[F("bypass")].is<bool>(), config[F("bypass")] | false, config[F("enableSlave")] | false);
+    const auto [mode, bp] = OTProtocol::readPortConfig(config);
 
     std::vector<OpenThermMessageID> suppressed;
     JsonArray suppressedIds = config[F("suppressedMessages")].as<JsonArray>();
