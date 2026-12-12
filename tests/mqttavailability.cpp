@@ -25,12 +25,12 @@ struct Client {
 };
 
 int main() {
-    using MqttCommands::bypass;
-    static_assert(bypass("ON", false) == true && bypass("OFF", false) == false);
-    static_assert(!bypass("ON", true) && !bypass("OFF", true));
-    static_assert(!bypass(std::string_view("OFF\0extra", 9), false));
+    using MqttCommands::liveSwitch;
+    static_assert(liveSwitch("ON", false) == true && liveSwitch("OFF", false) == false);
+    static_assert(!liveSwitch("ON", true) && !liveSwitch("OFF", true));
+    static_assert(!liveSwitch(std::string_view("OFF\0extra", 9), false));
     for (const char *payload : {"", "on", "off", "OFF ", " ON", "OFF\n", "0", "1", "false", "invalid"})
-        assert(!bypass(payload, false).has_value());
+        assert(!liveSwitch(payload, false).has_value());
 
     using MqttAvailability::status;
     static_assert(status(false, false) == 1 && status(true, false) == 3);

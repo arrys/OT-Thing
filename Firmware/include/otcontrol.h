@@ -69,7 +69,6 @@ private:
     struct {
         bool otc;
         double chOffTemp;
-        OTProtocol::ApplianceProfile profile;
         bool ch2AlwaysOn;
         bool useChOffTemp;
     } boilerConfig;
@@ -77,7 +76,7 @@ private:
         uint8_t maxModulation;
         bool summerMode;
         bool dhwBlocking;
-        bool coolOn;
+        OTProtocol::CoolingMode cooling;
         uint8_t coolingCtrl;
     } boilerCtrl;
     FlameStats flameStats;
@@ -132,7 +131,7 @@ public:
     void setChTemp(const double temp, const uint8_t channel, const Sensor::Source src);
     void setChCtrlMode(const HADiscovery::ClimateMode mode, const uint8_t channel);
     void setDhwCtrlMode(const HADiscovery::ClimateMode mode);
-    void setCoolingMode(const bool on);
+    bool setCoolingMode(const bool on);
     void setCoolingCtrl(const int ctrl);
     // Re-read the slave capability words on the next poll cycle.
     //
@@ -144,7 +143,7 @@ public:
     // re-read /status rather than expect a fresh value in the same call.
     bool repollCapabilities(JsonObject response);
     // Profiles override effective capabilities without changing appliance reports.
-    const OTProtocol::ApplianceProfile &profile() const { return boilerConfig.profile; }
+    const OTProtocol::ApplianceProfile &profile() const { return boilerCtrl.cooling.profile; }
     bool sendDiscovery();
     bool sendCapDiscoveries();
     void forceFlowCalc(const uint8_t channel);

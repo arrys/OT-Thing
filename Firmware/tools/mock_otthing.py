@@ -594,11 +594,23 @@ def get_curve2() -> RedirectResponse:
     return RedirectResponse("/?curve=1", status_code=302)
 
 
+BLW_PROFILE = "blw-mono-awhp-11-tr"
+
+
+def set_cooling_mode(enabled: bool) -> None:
+    status = state["status"]
+    cooling = status.setdefault("cooling", {})
+    cooling["ctrlMode"] = enabled
+    active = status["slave"]["status"].get("cooling", False)
+    cooling["action"] = ("cooling" if active else "idle") if enabled else "off"
+    status["master"]["status"]["data"]["cooling_enable"] = enabled
+
+
 def build_profile_status() -> dict:
     """Keep effective profile support separate from the appliance's report."""
     status = copy.deepcopy(state["status"])
     profile = state["config"].get("boiler", {}).get("applianceProfile", "default")
-    forced = profile == "blw-mono-awhp-11-tr"
+    forced = profile == BLW_PROFILE
     profile = profile if forced else "default"
     slave = status.get("slave", {})
     report = (slave.get("slave_config_member") or {}).get("cooling_config")
@@ -680,7 +692,13 @@ async def post_config(request: Request) -> PlainTextResponse:
         cfg["heating"] = list(cfg["heating"])
         while len(cfg["heating"]) < 2:
             cfg["heating"].append(copy.deepcopy(cfg["heating"][0]))
+    was_blw = state["config"].get("boiler", {}).get("applianceProfile") == BLW_PROFILE
     state["config"].update(cfg)
+    boiler = state["config"].get("boiler", {})
+    if boiler.get("applianceProfile") != BLW_PROFILE:
+        set_cooling_mode(boiler.get("coolOn", False))
+    elif not was_blw:
+        set_cooling_mode(True)
     return PlainTextResponse("ok")
 
 
@@ -910,13 +928,7 @@ def get_set(
         state["status"]["master"]["cooling_ctrl"]["data"] = ctrl
 
     if coolingMode is not None:
-        enabled = bool(coolingMode)
-        if "cooling" not in state["status"] or not isinstance(state["status"]["cooling"], dict):
-            state["status"]["cooling"] = {}
-        state["status"]["cooling"]["ctrlMode"] = enabled
-        state["status"]["cooling"]["action"] = "cooling" if enabled else "off"
-        state["status"]["slave"]["status"]["cooling"] = enabled
-        state["status"]["master"]["status"]["data"]["cooling_enable"] = enabled
+        set_cooling_mode(coolingMode)
 
     # The firmware iterates every query parameter and returns 503 for anything
     # Mqtt::setValue() does not recognise, so the mock must reject unknown keys

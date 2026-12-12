@@ -251,9 +251,21 @@ supports loopback. Review the mode before disabling bypass.
 In **Settings → OpenTherm → heat/cool → Appliance profile**, choose:
 
 - **Default**: use the appliance's reported cooling capability.
-- **BLW Mono + AWHP 11 TR**: force cooling capability so cooling controls and
-  Home Assistant entities remain available even when the appliance does not
-  currently advertise cooling support.
+- **BLW Mono + AWHP 11 TR** turns cooling mode on when you select and save
+  the profile. It also keeps the cooling controls and Home Assistant entities
+  available when the appliance does not advertise cooling support.
+
+If BLW is already selected when you upgrade, cooling mode starts **On**.
+Use the dashboard or the Home Assistant **Cooling** switch to turn it off.
+The device remembers **Off** across reboots, MQTT reconnects and settings saves.
+Turn it back on manually, or save **Default** and then save **BLW** again.
+BLW ignores retained `coolingMode` replays and leaves the Default profile's
+`boiler.coolOn` setting unchanged.
+
+In Master and Master+Slave modes this sets the OpenTherm cooling enable bit
+(ID 0). It leaves the separate cooling control percentage (ID 7) unchanged.
+In Repeater mode the thermostat still supplies the cooling request. Bypass
+operation is unchanged.
 
 Save the settings to apply the profile. Missing or unrecognized profiles use
 Default. The former `boiler.assumeCooling` flag is no longer used; select the

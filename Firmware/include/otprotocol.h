@@ -44,6 +44,42 @@ struct ApplianceProfile {
     constexpr bool hasCooling(bool reported) const { return reported || forceCooling; }
 };
 
+// The BLW profile owns its cooling request. Keep the Default profile's
+// configured value separate so switching back restores that setting.
+struct CoolingMode {
+    ApplianceProfile profile;
+    bool enabled = false;
+
+    template<class Store>
+    void configure(ApplianceProfile selected, bool defaultOn, Store &store) {
+        if (!selected.forceCooling) {
+            store.setBlwCoolingOff(false);
+            enabled = defaultOn;
+        } else if (!profile.forceCooling) {
+            // First selection or boot. A repeated config save must leave
+            // the live switch alone, even if persistence previously failed.
+            enabled = !store.blwCoolingOff();
+        }
+        profile = selected;
+    }
+
+    template<class Store>
+    bool set(bool on, Store &store) {
+        if (profile.forceCooling && !store.setBlwCoolingOff(!on)) {
+            if (!on)
+                enabled = false;
+            return false;
+        }
+        enabled = on;
+        return true;
+    }
+
+    constexpr uint16_t statusOverlay(uint16_t overlay) const {
+        // A legacy statusReq must not force ID 0 bit 10 back on after Off.
+        return profile.forceCooling ? overlay & ~(1u << 10) : overlay;
+    }
+};
+
 // Keep status and due controls ahead of optional reads. Even when a status
 // times out after the next deadline, give other requests a turn.
 class MasterSchedule {

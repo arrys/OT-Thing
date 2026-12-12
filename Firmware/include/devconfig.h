@@ -19,6 +19,8 @@ public:
     File getFile();
     void write(String &str);
     void remove();
+    bool blwCoolingOff() const;
+    bool setBlwCoolingOff(bool off);
     void loop();
     bool isAuthConfigured() const;
     bool verifyUiCredentials(const String &password) const;

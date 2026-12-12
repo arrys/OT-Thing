@@ -174,11 +174,46 @@ static void installedController() {
     assert(!ApplianceProfile("unknown").hasCooling(reported));
     assert(ApplianceProfile().hasCooling(true));
     assert(blw.hasCooling(reported) && !reported);
-    const auto status = [&](bool requested) {
-        return Frame::buildSetBoilerStatusRequest(true, true, requested && blw.hasCooling(reported));
+    struct Store {
+        bool off = false;
+        bool writable = true;
+        bool blwCoolingOff() const { return off; }
+        bool setBlwCoolingOff(bool value) {
+            if (!writable)
+                return false;
+            off = value;
+            return true;
+        }
+    } store;
+    CoolingMode mode;
+    const auto status = [&] {
+        return Frame::buildSetBoilerStatusRequest(true, true,
+            mode.enabled && mode.profile.hasCooling(reported), false, false, false, false,
+            mode.statusOverlay(0x0401)) & 0xffff;
     };
-    assert((status(false) & 0xffff) == 0x0300); // profile alone never requests cooling
-    assert((status(true) & 0xffff) == 0x0700);
+    mode.configure(ApplianceProfile(), false, store);
+    assert(!mode.enabled && mode.statusOverlay(0x0401) == 0x0401);
+    mode.configure(blw, false, store); // old coolOn=false belongs to Default
+    assert(mode.enabled && status() == 0x0701);
+    assert(mode.set(false, store) && store.off && status() == 0x0301);
+    mode.configure(blw, true, store); // unrelated save
+    assert(!mode.enabled && status() == 0x0301);
+
+    CoolingMode rebooted;
+    rebooted.configure(blw, true, store);
+    assert(!rebooted.enabled);
+    assert(rebooted.set(true, store) && !store.off && rebooted.enabled);
+    assert(rebooted.set(false, store) && store.off);
+    rebooted.configure(ApplianceProfile("unknown"), false, store);
+    assert(!rebooted.enabled && !store.off);
+    rebooted.configure(blw, false, store);
+    assert(rebooted.enabled); // selecting BLW again starts a new request
+    store.writable = false;
+    assert(!rebooted.set(false, store) && !rebooted.enabled);
+    rebooted.configure(blw, true, store);
+    assert(!rebooted.enabled); // a failed write must still stop the current request
+    rebooted.configure(ApplianceProfile(), true, store);
+    assert(rebooted.enabled && !rebooted.profile.hasCooling(reported));
     assert(Frame::matches(Frame::buildRequest(READ_DATA, SConfigSMemberIDcode),
                           Frame::buildResponse(READ_ACK, SConfigSMemberIDcode, config)));
 }

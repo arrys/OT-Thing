@@ -12,6 +12,9 @@
 
 const char CFG_FILENAME[] PROGMEM = "/config.json";
 const char AUTH_FILENAME[] PROGMEM = "/auth.json";
+// A presence marker keeps the live override separate from config imports
+// and stale settings tabs. Only changes of state write to flash.
+static constexpr char BLW_COOLING_OFF[] = "/blw-cooling-off";
 
 const char CFGKEY_HOSTNAME[] PROGMEM = "hostname";
 const char CFGKEY_HAPREFIX[] PROGMEM = "haPrefix";
@@ -187,6 +190,23 @@ void DevConfig::write(String &str) {
 
 void DevConfig::remove() {
     LittleFS.remove(FPSTR(CFG_FILENAME));
+    setBlwCoolingOff(false);
+}
+
+bool DevConfig::blwCoolingOff() const {
+    return LittleFS.exists(BLW_COOLING_OFF);
+}
+
+bool DevConfig::setBlwCoolingOff(const bool off) {
+    if (blwCoolingOff() == off)
+        return true;
+    if (!off)
+        return LittleFS.remove(BLW_COOLING_OFF);
+    File marker = LittleFS.open(BLW_COOLING_OFF, "w");
+    if (!marker)
+        return false;
+    marker.close();
+    return blwCoolingOff();
 }
 
 void DevConfig::loop() {

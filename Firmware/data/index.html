@@ -3901,7 +3901,7 @@
                             <span class="slider"></span>
                         </label>
                     </div>
-                    <div class="param cool">
+                    <div class="param" id="defaultCooling">
                         <h5>Cooling</h5>
                         <label class="switch">
                             <input type="checkbox" field="boiler.coolOn" / title="Request cooling mode using the selected appliance profile">
@@ -3910,10 +3910,14 @@
                     </div>
                     <div class="param">
                         <h5>Appliance profile</h5>
-                        <select field="boiler.applianceProfile" title="Default follows reported capabilities. BLW Mono + AWHP 11 TR always enables cooling controls; the dashboard separately shows the appliance's current report.">
+                        <select field="boiler.applianceProfile" title="Default follows the appliance report. Switching to BLW Mono + AWHP 11 TR turns cooling mode on.">
                             <option value="default">Default</option>
                             <option value="blw-mono-awhp-11-tr">BLW Mono + AWHP 11 TR</option>
                         </select>
+                        <div class="subtext" id="blwCooling" hidden>
+                            Switching to BLW turns cooling mode on. Use the dashboard or Home Assistant to switch it off.
+                            Off persists until you turn it on or switch away and back.
+                        </div>
                     </div>
                     <div class="param">
                         <h5>Re-poll capabilities</h5>
@@ -6091,6 +6095,9 @@
             const capabilities = statuscache?.slave?.slave_config_member;
             const coolingSupported = statuscache?.appliance?.coolingSupported
                 ?? (capabilities?.cooling_config === true);
+            const blw = config?.boiler?.applianceProfile === "blw-mono-awhp-11-tr";
+            _("#blwCooling").hidden = !blw;
+            _("#defaultCooling").hidden = blw || capabilities?.cooling_config !== true;
             __(".cool").forEach(ele => {
                 ele.hidden = slaveApp !== 0 || !coolingSupported;
             });
@@ -6125,7 +6132,7 @@
             indicator.dataset.state = report === true ? "available" : report === false ? "unavailable" : "unknown";
             indicator.textContent = report === true ? "Reported available"
                 : report === false ? "Not currently reported" : "Unknown / stale";
-            indicator.title = (forced ? "BLW Mono + AWHP 11 TR: cooling controls forced on. " : "Default profile: reported capabilities. ")
+            indicator.title = (forced ? "BLW keeps cooling controls available. " : "Default profile: reported capabilities. ")
                 + "Current appliance report, refreshed every 30 seconds; this does not mean the compressor is cooling.";
         }
 
@@ -9329,7 +9336,8 @@
 
                     ele.addEventListener("change", (ev) => {
                         setConfigVal(path, getElementValue(ev.target));
-                        if (path === "heating.$.roomsetpoint.source" || path === "boiler.dhwCtrlSource")
+                        if (path === "heating.$.roomsetpoint.source" || path === "boiler.dhwCtrlSource"
+                            || path === "boiler.applianceProfile")
                             applyAppVisibility();
 
                         const optsele = _("#" + ev.target.getAttribute("id-options"));

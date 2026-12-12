@@ -351,7 +351,7 @@ bool Mqtt::setValue(const String &key, const String &value, const bool viaHttp, 
     }
 
     case TOPIC_BYPASS: {
-        const auto requested = MqttCommands::bypass({value.c_str(), value.length()}, retained);
+        const auto requested = MqttCommands::liveSwitch({value.c_str(), value.length()}, retained);
         if (!requested.has_value())
             return false;
         otcontrol.setBypass(*requested);
@@ -368,6 +368,12 @@ bool Mqtt::setValue(const String &key, const String &value, const bool viaHttp, 
         break;
 
     case TOPIC_COOLINGMODE:
+        if (otcontrol.profile().forceCooling) {
+            // BLW remembers its own switch. Ignore pre-selection replays
+            // and avoid publishing the HTTP command back to the same switch.
+            const auto requested = MqttCommands::liveSwitch({value.c_str(), value.length()}, retained);
+            return requested && otcontrol.setCoolingMode(*requested);
+        }
         otcontrol.setCoolingMode(strToBool(value));
         break;
 

@@ -322,9 +322,9 @@ bool OTControl::sendStatus() {
         return false;
     return sendRequest('T', OpenTherm::buildSetBoilerStatusRequest(
         chcontrol[0].getChOn(), dhwControl.getOn(),
-        boilerCtrl.coolOn && OTValue::slaveConfig->hasCooling(), boilerConfig.otc,
+        boilerCtrl.cooling.enabled && OTValue::slaveConfig->hasCooling(), boilerConfig.otc,
         chcontrol[1].getChOn() || boilerConfig.ch2AlwaysOn, boilerCtrl.summerMode,
-        boilerCtrl.dhwBlocking, statusReqOvl));
+        boilerCtrl.dhwBlocking, boilerCtrl.cooling.statusOverlay(statusReqOvl)));
 }
 
 bool OTControl::sendControls() {
@@ -772,9 +772,9 @@ void OTControl::getJson(JsonObject &obj) {
 
     if (OTValue::slaveConfig->hasCooling()) {
         JsonObject jCooling = obj[FPSTR(STR_STATKEY_COOLING)].to<JsonObject>();
-        jCooling[FPSTR(STR_STATKEY_CTRLMODE)] = boilerCtrl.coolOn;
+        jCooling[FPSTR(STR_STATKEY_CTRLMODE)] = boilerCtrl.cooling.enabled;
         jCooling[FPSTR(STR_STATKEY_SETPOINT)] = boilerCtrl.coolingCtrl;
-        if (boilerCtrl.coolOn) {
+        if (boilerCtrl.cooling.enabled) {
             if (OTValue::status->getCoolingActive())
                 jCooling[FPSTR(STR_STATKEY_ACTION)] = FPSTR(HA_ACTION_COOLING);
             else
@@ -904,6 +904,7 @@ bool OTControl::sendCapDiscoveries() {
         return false;
 
     haDisc.createSwitch(F("Cooling"), Mqtt::TOPIC_COOLINGMODE);
+    haDisc.setRetain(!profile().forceCooling);
     haDisc.setValueTemplate(mqtt.getValueTemplateBool(Mqtt::VALTMPL_COOLING, STR_STATKEY_CTRLMODE));
     haDisc.setSlaveAvailability();
     if (!haDisc.publish(OTValue::slaveConfig->hasCooling()))
@@ -925,8 +926,8 @@ void OTControl::setDhwCtrlMode(const HADiscovery::ClimateMode mode) {
     dhwControl.setOn(mode != HADiscovery::MODE_OFF);
 }
 
-void OTControl::setCoolingMode(const bool on) {
-    boilerCtrl.coolOn = on;
+bool OTControl::setCoolingMode(const bool on) {
+    return boilerCtrl.cooling.set(on, devconfig);
 }
 
 bool OTControl::repollCapabilities(JsonObject response) {
@@ -1022,7 +1023,6 @@ void OTControl::setConfig(JsonObject &config) {
     boilerConfig.otc = boiler[F("otc")] | false;
     boilerCtrl.summerMode = boiler[F("summerMode")] | false;
     boilerCtrl.dhwBlocking = boiler[F("dhwBlocking")] | false;
-    boilerCtrl.coolOn = boiler[F("coolOn")] | false;
     // Only default coolingCtrl on first init. Resetting it here would zero the
     // signal on every /config save and every reboot, and the force() below would
     // then write 0% to the boiler, killing active cooling. (init is set to true
@@ -1034,10 +1034,10 @@ void OTControl::setConfig(JsonObject &config) {
     boilerConfig.ch2AlwaysOn = boiler[F("ch2AlwaysOn")] | false;
     const OTProtocol::ApplianceProfile selected(boiler[F("applianceProfile")] | "default");
     if (selected.forceCooling != profile().forceCooling) {
-        boilerConfig.profile = selected;
         discFlag = false;
         setCoolingCtrlSetpoint.force();
     }
+    boilerCtrl.cooling.configure(selected, boiler[F("coolOn")] | false, devconfig);
     OTValue::setTexhaustAsFloat(boiler[F("texhaustAsFloat")] | false);
 
     masterMemberId = config[F("masterMemberId")] | 22;
