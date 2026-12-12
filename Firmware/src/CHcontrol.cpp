@@ -29,10 +29,6 @@ void CHcontrol::setConfig(JsonObject &obj, const bool init) {
     config.roomComp.p = rc[F("p")] | 0.0;
     config.roomComp.i = rc[F("i")] | 0.0;
     config.roomComp.boost = rc[F("boost")] | 3.0;
-    // config.roomComp.enabled used to be stored but never consulted: the actual
-    // gate is roomCompEnabled(), which reads roomComp.mode. Apply the stored flag
-    // to it so the checkbox actually controls compensation.
-    roomComp.mode = config.roomComp.enabled ? HADiscovery::MODE_AUTO : HADiscovery::MODE_OFF;
     
     config.roomSuspend.hysteresis = obj[FPSTR(STR_CONFKEY_HYSTERESIS)] | 0.2;
     config.roomSuspend.offset = obj[F("suspOffset")] | 0.0;
@@ -55,7 +51,8 @@ void CHcontrol::setConfig(JsonObject &obj, const bool init) {
         ovrdOn.value = chOn;
     }
 
-    roomComp.mode = config.roomComp.enabled ? HADiscovery::ClimateMode::MODE_AUTO : HADiscovery::MODE_HEAT;
+    // Disabling room compensation keeps the circuit in heating mode.
+    roomComp.mode = config.roomComp.enabled ? HADiscovery::MODE_AUTO : HADiscovery::MODE_HEAT;
     if (config.roomComp.i == 0)
         roomComp.integState = 0;
     

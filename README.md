@@ -140,10 +140,11 @@ When web authentication is configured, protected endpoints require a valid login
 - Returns JSON with response type, ID, and data
   - Returns 503 if a parameter is missing or the OT transaction does not complete
 
-* **`GET /testdata`** / **`POST /testdata`** - Loopback test data for the local OT slave
-  - GET returns the current table as JSON (used by `tools/settestdata.py`)
-  - POST accepts a JSON object of `{"<name>": <0..65535>}` and updates the table
-  - Only meaningful in loopback test mode (`otMode: 4`)
+* **`GET /repollcaps`** requests a fresh capability report in Master or Master+Slave mode.
+  The response includes `scheduled` and the previous report when available.
+  Bypass, repeater mode and suppressed capability messages prevent polling.
+* **`POST /setslavedata`** updates cached slave values for testing. The tool
+  `tools/settestdata.py` reads current values from `/status`.
 
 ### System Endpoints
 
@@ -239,6 +240,11 @@ Only one concern per issue!
 * Create the PR against the [`develop`](../../tree/develop) branch.
 
 ### Appliance profiles and cooling support
+
+When upgrading from 2.59, Master with the room-unit port enabled becomes
+Master+Slave. Bypass stays active for old bypass configurations. The former
+loopback test mode also opens in bypass because the firmware no longer
+supports loopback. Review the mode before disabling bypass.
 
 In **Settings → OpenTherm → heat/cool → Appliance profile**, choose:
 

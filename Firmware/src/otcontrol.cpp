@@ -1176,13 +1176,23 @@ void OTControl::setConfig(JsonObject &config) {
         yield();
     }
 
+    // Firmware 2.59 stored the room-unit port separately and used mode 0
+    // for bypass. The removed loopback test mode must not drive a live bus.
+    const int savedMode = config[F("otMode")] | static_cast<int>(OTMODE_MASTER_SLAVE);
     OTMode mode = OTMODE_MASTER_SLAVE;
-    if (config[F("otMode")].is<JsonInteger>())
-        mode = (OTMode) (int) config[F("otMode")];
     bool bp = config[F("bypass")] | false;
+    if (savedMode == OTMODE_MASTER) {
+        const bool legacySlave = !config[F("bypass")].is<bool>() && (config[F("enableSlave")] | false);
+        mode = legacySlave ? OTMODE_MASTER_SLAVE : OTMODE_MASTER;
+    } else if (savedMode == OTMODE_REPEATER) {
+        mode = OTMODE_REPEATER;
+    } else if (savedMode != OTMODE_MASTER_SLAVE) {
+        bp = true;
+    }
 
     std::vector<OpenThermMessageID> suppressed;
-    for (JsonVariant id : config[F("suppressedMessages")].as<JsonArray>())
+    JsonArray suppressedIds = config[F("suppressedMessages")].as<JsonArray>();
+    for (JsonVariant id : suppressedIds)
         suppressed.push_back(static_cast<OpenThermMessageID>(id.as<int>()));
 
     const bool modeChanged = mode != otMode;

@@ -9126,6 +9126,16 @@
                 _("span.value", ele).textContent = val;
             }
 
+            function migrateOtMode(settings) {
+                if (settings.otMode === 1 && settings.enableSlave === true && typeof settings.bypass !== "boolean")
+                    settings.otMode = 3;
+                if (Number.isInteger(settings.otMode) && ![1, 2, 3].includes(settings.otMode)) {
+                    settings.otMode = 3;
+                    settings.bypass = true;
+                }
+                delete settings.enableSlave;
+            }
+
             let xhrConfig = new XMLHttpRequest();
             xhrConfig.onload = (ev) => {
                 if (isUnauthorizedStatus(xhrConfig))
@@ -9138,8 +9148,10 @@
                 catch (err) {
                 }
 
-                if (parsedConfig)
+                if (parsedConfig) {
+                    migrateOtMode(parsedConfig);
                     config = parsedConfig;
+                }
 
                 applyPinnedHeroFieldsFromConfig();
                 initScheduleTimeSelectors();
@@ -9722,6 +9734,7 @@
                     reader.onload = (e) => {
                         try {
                             const restoredConfig = JSON.parse(e.target.result);
+                            migrateOtMode(restoredConfig);
                             // Update the global config object
                             Object.assign(config, restoredConfig);
                             updateUi();
