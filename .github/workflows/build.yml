@@ -41,11 +41,13 @@ jobs:
             echo "exists=false" >> $GITHUB_OUTPUT
           fi
 
-      - name: Run OpenTherm regression tests
+      - name: Run OpenTherm and MQTT regression tests
         if: steps.tagcheck.outputs.exists != 'true'
         run: |
           g++ -std=c++20 -Wall -Wextra -Werror -IFirmware/lib/opentherm_library/src -IFirmware/include tests/opentherm.cpp -o "$RUNNER_TEMP/opentherm-tests"
           "$RUNNER_TEMP/opentherm-tests"
+          g++ -std=c++20 -Wall -Wextra -Werror -IFirmware/include tests/mqttavailability.cpp -o "$RUNNER_TEMP/mqtt-tests"
+          "$RUNNER_TEMP/mqtt-tests"
 
       - name: Set up Python
         if: steps.tagcheck.outputs.exists != 'true'

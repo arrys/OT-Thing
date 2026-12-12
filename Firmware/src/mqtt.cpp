@@ -1,4 +1,5 @@
 #include "mqtt.h"
+#include "mqttavailability.h"
 #include <WiFi.h>
 #include <devstatus.h>
 #include "portal.h"
@@ -125,7 +126,7 @@ bool Mqtt::connected() {
 
 void Mqtt::setConfig(const MqttConfig conf) {
     lastConTry = millis() - 8000;
-    cli.disconnect(false);
+    MqttAvailability::disconnect(cli, statusTopic.c_str());
     config = conf;
     cli.setServer(config.host.c_str(), conf.port);
     cli.setKeepAlive(config.keepAlive);
@@ -153,7 +154,7 @@ void Mqtt::loop() {
     if (!cli.connected() && ((millis() - lastConTry) > 10000) && WiFi.isConnected() && configSet) {
         lastConTry = millis();
         haDisc.defaultStateTopic = baseTopic + F("/state");
-        cli.setWill(statusTopic.c_str(), 1, true, "0");
+        cli.setWill(statusTopic.c_str(), 1, true, MqttAvailability::offline);
         lastSentStatus = 0;
         cli.connect();        
     }
@@ -169,11 +170,7 @@ void Mqtt::loop() {
                 discFlag &= auxInput[i].sendDiscovery();
         }
 
-        int newStatus = 1 << 0;
-        if (otcontrol.masterConnected())
-            newStatus |= 1 << 1;
-        if (otcontrol.slaveConnected())
-            newStatus |= 1 << 2;
+        const int newStatus = MqttAvailability::status(otcontrol.masterConnected(), otcontrol.slaveConnected());
         if (newStatus != lastSentStatus) {
             if (cli.publish(statusTopic.c_str(), 1, true, String(newStatus).c_str()) > 0)
                 lastSentStatus = newStatus;
