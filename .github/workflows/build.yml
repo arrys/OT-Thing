@@ -74,6 +74,15 @@ jobs:
         working-directory: Firmware
         run: pio run -e release
 
+      - name: Upload dev firmware
+        if: github.ref == 'refs/heads/dev' || github.base_ref == 'dev'
+        uses: actions/upload-artifact@v7
+        with:
+          path: Firmware/.pio/build/release/firmware.bin
+          include-hidden-files: true
+          if-no-files-found: error
+          archive: false
+
       - name: Read version from platformio.ini
         if: >-
           github.event_name == 'push' &&
