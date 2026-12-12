@@ -10,7 +10,6 @@ private:
     bool update();
     bool writeBufFlag;
     String hostname;
-    int timezone;
     bool authConfigured;
     String authSalt;
     String authHash;
@@ -26,7 +25,6 @@ public:
     bool setUiCredentials(const String &password);
     bool clearUiCredentials();
     String getHostname() const;
-    int getTimezone() const;
     bool masterOvrdEnabled; // set if otMode is master+slave
 } devconfig;
 

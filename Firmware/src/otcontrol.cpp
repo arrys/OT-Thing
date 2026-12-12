@@ -1162,11 +1162,6 @@ void OTControl::setCoolingCtrl(const int ctrl) {
 }
 
 void OTControl::setConfig(JsonObject &config) {
-    if (config[F("timezone")].is<String>()) {
-        setenv("TZ", config[F("timezone")], 1);
-        tzset();
-    }
-
     while (!master.hal.isReady()) {
         master.hal.process();
         yield();

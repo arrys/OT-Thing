@@ -9126,7 +9126,15 @@
                 _("span.value", ele).textContent = val;
             }
 
-            function migrateOtMode(settings) {
+            function migrateConfig(settings) {
+                // 2.59 used seconds east of UTC with daylight saving enabled.
+                if (typeof settings.timezone !== "string" || !settings.timezone) {
+                    switch (settings.timezone) {
+                        case 0: settings.timezone = "WET0WEST,M3.5.0/1,M10.5.0"; break;
+                        case 7200: settings.timezone = "EET-2EEST,M3.5.0/3,M10.5.0/4"; break;
+                        default: settings.timezone = "CET-1CEST,M3.5.0,M10.5.0/3";
+                    }
+                }
                 if (settings.otMode === 1 && settings.enableSlave === true && typeof settings.bypass !== "boolean")
                     settings.otMode = 3;
                 if (Number.isInteger(settings.otMode) && ![1, 2, 3].includes(settings.otMode)) {
@@ -9149,7 +9157,7 @@
                 }
 
                 if (parsedConfig) {
-                    migrateOtMode(parsedConfig);
+                    migrateConfig(parsedConfig);
                     config = parsedConfig;
                 }
 
@@ -9734,7 +9742,7 @@
                     reader.onload = (e) => {
                         try {
                             const restoredConfig = JSON.parse(e.target.result);
-                            migrateOtMode(restoredConfig);
+                            migrateConfig(restoredConfig);
                             // Update the global config object
                             Object.assign(config, restoredConfig);
                             updateUi();

@@ -65,8 +65,21 @@ DevConfig devconfig;
 
 DevConfig::DevConfig():
     writeBufFlag(false),
-    timezone(3600),
     authConfigured(false) {
+}
+
+static const char *configuredTimezone(JsonVariantConst zone) {
+    const char *rule = zone.as<const char *>();
+    if (rule && *rule)
+        return rule;
+
+    // 2.59 stored the standard offset in seconds and enabled daylight saving.
+    // Keep these rules in sync with migrateConfig() in the web interface.
+    switch (zone | 3600) {
+        case 0:    return "WET0WEST,M3.5.0/1,M10.5.0";
+        case 7200: return "EET-2EEST,M3.5.0/3,M10.5.0/4";
+        default:   return "CET-1CEST,M3.5.0,M10.5.0/3";
+    }
 }
 
 bool DevConfig::begin() {
@@ -89,7 +102,8 @@ bool DevConfig::update() {
         if (doc[FPSTR(CFGKEY_HAPREFIX)].is<String>())
             HADiscovery::setHAPrefix(doc[FPSTR(CFGKEY_HAPREFIX)].as<String>());
 
-        timezone = doc[F("timezone")] | 3600;
+        setenv("TZ", configuredTimezone(doc[F("timezone")]), 1);
+        tzset();
             
         if (hostname.isEmpty())
             hostname = F(HOSTNAME);
@@ -184,10 +198,6 @@ void DevConfig::loop() {
 
 String DevConfig::getHostname() const {
     return hostname;
-}
-
-int DevConfig::getTimezone() const {
-    return timezone;
 }
 
 bool DevConfig::isAuthConfigured() const {
