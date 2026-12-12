@@ -237,9 +237,13 @@ actions:
               {% else %}
                 {{ false }}
               {% endif %}
-            waiting: >-
-              {{ attempts > 0 and
-                 as_timestamp(now()) - as_timestamp(states[repeat.item.counter].last_changed) < 15 }}
+            # A correction can change direction with the counter still at one.
+            # Use the newer helper timestamp to space subsequent attempts.
+            recent_command: >-
+              {{ attempts >= 0 and has_value(repeat.item.command) and
+                 as_timestamp(now()) - ([as_timestamp(states[repeat.item.counter].last_changed),
+                                        as_timestamp(states[repeat.item.command].last_changed)] | max) < 15 }}
+            waiting: "{{ attempts > 0 and recent_command }}"
             # A real arrival/departure resets the retry counter, but the
             # outstanding command can still land in either direction.
             reversing: >-
@@ -333,23 +337,19 @@ actions:
                 {% endif %}
               {% elif waiting or as_timestamp(now()) - as_timestamp(states[entity].last_changed) < 10 %}
                 {{ 'keep' }}
-              {% elif reversing and attempts >= 3 %}
-                {# The last preheat actually succeeded. Its confirmation
-                   completes that budget, so the away request can proceed. #}
-                {{ 'settled' }}
-              {% elif attempts >= 3 %}
+              {% elif attempts >= 3 and not reversing %}
                 {{ 'failed' }}
               {% else %}
                 {{ 'send' }}
               {% endif %}
         - choose:
-            - conditions: "{{ decision in ['confirmed', 'settled'] }}"
+            - conditions: "{{ decision == 'confirmed' }}"
               sequence:
                 - action: input_select.select_option
                   target:
                     entity_id: "{{ repeat.item.command }}"
                   data:
-                    option: "{{ 'preheated' if decision == 'confirmed' else 'idle' }}"
+                    option: preheated
                 # Keep the current goal and end retries for the acknowledged command.
                 - action: input_number.set_value
                   target:
@@ -363,7 +363,8 @@ actions:
                   target:
                     entity_id: "{{ repeat.item.counter }}"
                   data:
-                    value: "{{ attempts + 1 }}"
+                    # A confirmed late command ends its own retry budget.
+                    value: "{{ 1 if reversing else attempts + 1 }}"
                 - action: input_select.select_option
                   target:
                     entity_id: "{{ repeat.item.command }}"

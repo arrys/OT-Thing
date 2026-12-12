@@ -43,6 +43,7 @@ class Presence(unittest.TestCase):
         self.report = {"slave": {"connected": True}, "heatercircuit": [{"roomsetpoint": 16}],
                        "dhw": {"setpoint": 53}}
         self.last_run = 0
+        self.command_time = 0
         self.request_time = 0
         self.options = ["idle", "away", "home", "approach", "approach_away", "manual", "failed"]
         self.km = 3
@@ -59,6 +60,8 @@ class Presence(unittest.TestCase):
 
             def __getitem__(_, entity):
                 changed = self.last_run if entity.endswith("_attempts") else self.changed
+                if entity.endswith("_command"):
+                    changed = self.command_time
                 if entity.endswith("_request"):
                     changed = self.request_time
                 return SimpleNamespace(last_changed=changed)
@@ -526,16 +529,32 @@ class Presence(unittest.TestCase):
         self.assertEqual(self.state["room_command"], "home")
         self.assertEqual(self.state["water_command"], "idle")
 
-    def test_late_success_of_last_preheat_allows_away_correction(self):
-        self.state.update(water_request="away", water_command="home", water_attempts="3", resident="work")
-        self.targets["water"] = self.report["dhw"]["setpoint"] = 40
-        self.assertEqual(self.decide("water", apply=True), "keep")
-        self.assertEqual(self.state["water_attempts"], "3")
-        self.targets["water"] = self.report["dhw"]["setpoint"] = 53
-        self.assertEqual(self.decide("water", apply=True), "keep")
-        self.assertEqual(self.state["water_attempts"], "0")
-        self.assertEqual(self.state["water_request"], "away")
-        self.assertEqual(self.decide("water", apply=True), 40)
+    def test_late_preheat_success_starts_a_full_away_budget(self):
+        for entity, home, away in (("room", 20, 16), ("water", 53, 40)):
+            for attempts in ("1", "2", "3"):
+                self.setUp()
+                self.state.update(room_request="idle", resident="work")
+                self.state[entity + "_request"] = "away"
+                self.state[entity + "_command"] = "home"
+                self.state[entity + "_attempts"] = attempts
+                data, key = ((self.report["dhw"], "setpoint") if entity == "water"
+                             else (self.report["heatercircuit"][0], "roomsetpoint"))
+                self.targets[entity] = data[key] = away
+                self.assertEqual(self.decide(entity, apply=True), "keep")
+                self.assertEqual(self.state[entity + "_attempts"], attempts)
+                self.targets[entity] = data[key] = home
+                self.assertEqual(self.decide(entity, apply=True), away)
+                self.assertEqual(self.state[entity + "_attempts"], "1")
+                self.assertEqual(self.state[entity + "_command"], "away")
+                # The counter timestamp can stay unchanged on a 1 -> 1 correction.
+                self.command_time = 95
+                self.assertEqual(self.decide(entity, apply=True), "keep")
+                self.command_time = 85
+                self.assertEqual(self.decide(entity, apply=True), away)
+                self.assertEqual(self.decide(entity, apply=True), away)
+                self.assertEqual(self.state[entity + "_attempts"], "3")
+                self.assertEqual(self.decide(entity, apply=True), "failed")
+                self.assertEqual(self.decide(entity), "keep")
 
     def test_missing_command_helper_stops_sends(self):
         self.state["room_command"] = "unavailable"
