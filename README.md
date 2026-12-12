@@ -198,7 +198,9 @@ The server listens on `http://127.0.0.1:8081/`. It is useful for UI development 
 
 The device subscribes to control topics under `otthing/<device-id>/<key>/set`; `/topics` lists the supported keys. Home Assistant discovery is provided through MQTT when a broker is configured.
 
-Changes sent through the web API are also published to the corresponding MQTT `/set` topic as retained messages. A broker can replay retained commands when the device reconnects, including after a reboot. Keep this in mind for temporary controls such as Turbo mode, and clear any stale retained command from the broker when needed.
+The web API also publishes changes to the corresponding MQTT `/set` topics. Most settings are retained and can be replayed after reconnecting. Turbo commands and bypass changes are published without retention.
+
+The bypass switch accepts only live `ON` and `OFF` commands. It ignores broker replays. Save the desired startup bypass setting in the web interface. Missing or invalid OpenTherm modes and malformed bypass settings start in bypass with room-unit power off.
 
 ### Troubleshooting
 

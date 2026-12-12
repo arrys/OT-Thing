@@ -876,6 +876,7 @@ bool OTControl::sendDiscovery() {
     discFlag &= haDisc.publish(isHeatCool, Mqtt::VALTMPL_FLAMESTATS, STR_STATKEY_FLAMESTATS_LASTOFFTIME);
 
     haDisc.createSwitch(F("bypass"), Mqtt::TOPIC_BYPASS);
+    haDisc.setRetain(false);
     haDisc.setValueTemplate(mqtt.getValueTemplateBool(Mqtt::VALTMPL_ROOT, STR_STATKEY_BYPASS));
     haDisc.setOTThingAvailability();
     discFlag &= haDisc.publish(true);

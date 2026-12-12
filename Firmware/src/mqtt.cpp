@@ -1,5 +1,6 @@
 #include "mqtt.h"
 #include "mqttavailability.h"
+#include "mqttcommands.h"
 #include <WiFi.h>
 #include <devstatus.h>
 #include "portal.h"
@@ -349,9 +350,14 @@ bool Mqtt::setValue(const String &key, const String &value, const bool viaHttp, 
         break;
     }
 
-    case TOPIC_BYPASS:
-        otcontrol.setBypass(strToBool(value));
+    case TOPIC_BYPASS: {
+        const auto requested = MqttCommands::bypass({value.c_str(), value.length()}, retained);
+        if (!requested.has_value())
+            return false;
+        otcontrol.setBypass(*requested);
+        retain = false;
         break;
+    }
 
     case TOPIC_SUMMERMODE:
         otcontrol.setSummerMode(strToBool(value));
