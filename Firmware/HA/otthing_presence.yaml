@@ -6,8 +6,8 @@ blueprint:
     climate an input_select with options idle, away, home, approach, approach_away, manual, failed
     and a separate input_number from 0 to 3 with step 1 and no initial value.
     Three unconfirmed commands stop retries until the next arrival or departure.
-    An approach during a pending departure resumes the away request if
-    cancelled or expired. A user command or an unsolicited target change
+    Preheating from the away preset lasts until arrival, withdrawal or
+    15 minutes. A cancelled approach restores the away request. A user command or an unsolicited target change
     holds that climate.
     To resume, restore a preset and select idle on its helper.
   input:
@@ -226,8 +226,8 @@ actions:
               {% elif intent in requests %}
                 {% if pending == intent or (intent == 'approach' and pending in ['failed', 'approach_away']) %}
                   {{ 'keep' }}
-                {% elif intent == 'approach' and pending == 'away' %}
-                  {# An older helper without the new option must keep the departure. #}
+                {% elif intent == 'approach' and (pending == 'away' or current == repeat.item.away) %}
+                  {# Remember even a completed departure so withdrawal can undo preheating. #}
                   {{ 'approach_away' if 'approach_away' in (state_attr(helper, 'options') or []) else 'keep' }}
                 {% else %}
                   {{ 'idle' if has_value(entity) and current is number and current not in presets else intent }}
@@ -243,6 +243,9 @@ actions:
                 {{ 'keep' }}
               {% elif current not in presets or reported not in presets %}
                 {{ 'idle' }}
+              {% elif pending == 'approach' and reported == repeat.item.away %}
+                {# Location may have changed while the climate was unavailable. #}
+                {{ 'approach_away' if 'approach_away' in (state_attr(helper, 'options') or []) else 'idle' }}
               {% elif reported == desired %}
                 {# Report can precede the entity update. Keep its echo identifiable,
                    without issuing another command while HA catches up. #}

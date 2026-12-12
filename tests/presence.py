@@ -135,7 +135,7 @@ class Presence(unittest.TestCase):
 
     def test_recheck_approach_at_reconnect(self):
         self.state.update(room_request="approach", resident="not_home")
-        self.assertEqual(self.decide(), 20)
+        self.assertEqual(self.decide(), "approach_away")
         for self.km, self.source, self.request_time in (
                 (14, "gps", 0), (None, "gps", 0), (3, "other", 0), (3, "gps", -800)):
             self.assertEqual(self.decide(), "idle")
@@ -201,6 +201,33 @@ class Presence(unittest.TestCase):
         self.assertEqual(self.decide("water"), "idle")
         arrival = dict(id="presence", from_state=person("work", 1), to_state=person("home"))
         self.assertEqual(self.decide("water", arrival), "home")
+
+    def test_turnaround_after_confirmed_departure(self):
+        self.state.update(resident="work", room_request="manual")
+        def move(before, after):
+            return self.decide("water", dict(id="presence", from_state=before, to_state=after), True)
+
+        self.assertEqual(move(person("home"), person("work", 6)), "away")
+        self.assertEqual(self.decide("water", apply=True), 40)
+        self.targets["water"] = self.report["dhw"]["setpoint"] = 40
+        self.assertEqual(self.decide("water", apply=True), "idle")
+        self.assertEqual(move(person("work", 6), person("work", 3)), "approach_away")
+        self.assertEqual(self.decide("water", apply=True), 53)
+        self.targets["water"] = self.report["dhw"]["setpoint"] = 53
+        self.assertEqual(self.decide("water", apply=True), "keep")
+        self.assertEqual(move(person("work", 3), person("work", 7)), "away")
+        self.assertEqual(self.decide("water", apply=True), 40)
+        self.assertEqual(self.state["room_request"], "manual")
+
+    def test_reconnect_remembers_the_away_preset_before_preheating(self):
+        self.state.update(room="unavailable", room_request="idle", resident="work")
+        self.targets["room"] = None
+        move = dict(id="presence", from_state=person("work", 6), to_state=person("work", 3))
+        self.assertEqual(self.decide(trigger=move, apply=True), "approach")
+        self.state["room"] = "heat"
+        self.targets["room"] = 16
+        self.assertEqual(self.decide(apply=True), "approach_away")
+        self.assertEqual(self.decide(), 20)
 
     def test_legacy_helper_does_not_drop_departure(self):
         self.options.remove("approach_away")
