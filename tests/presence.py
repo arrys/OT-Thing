@@ -36,11 +36,15 @@ def person(state, distance=0):
 class Presence(unittest.TestCase):
     def setUp(self):
         self.state = {"resident": "home", "room_request": "home", "water_request": "idle",
-                      "room": "heat", "water": "heat"}
+                      "room": "heat", "water": "heat",
+                      "room_attempts": "0.0", "water_attempts": "0.0"}
         self.targets = {"room": 16, "water": 53}
         self.report = {"slave": {"connected": True}, "heatercircuit": [{"roomsetpoint": 16}],
                        "dhw": {"setpoint": 53}}
         self.last_run = 0
+        self.request_time = 0
+        self.km = 3
+        self.source = "gps"
         self.changed = 0
 
     def context(self, trigger):
@@ -52,38 +56,115 @@ class Presence(unittest.TestCase):
             __call__ = staticmethod(states)
 
             def __getitem__(_, entity):
-                return SimpleNamespace(last_changed=self.changed)
+                changed = self.last_run if entity.endswith("_attempts") else self.changed
+                if entity.endswith("_request"):
+                    changed = self.request_time
+                return SimpleNamespace(last_changed=changed)
 
         ctx = dict(trigger=trigger, tracker="gps", resident="resident",
                    room="room", water="water", room_request="room_request",
                    water_request="water_request", requests=templates["requests"],
-                   states=States(), state_attr=lambda e, attr: self.targets[e],
+                   states=States(), state_attr=lambda e, attr: self.source if attr == 'source' else self.targets[e],
                    is_state=lambda e, val: self.state[e] == val,
                    has_value=lambda e: self.state[e] not in ("unknown", "unavailable"),
-                   distance=lambda zone, p: p["distance"], now=lambda: 100,
-                   as_timestamp=lambda value, default=None: value if value is not None else default,
-                   this=dict(attributes=dict(last_triggered=self.last_run)))
+                   distance=lambda zone, p: self.km if p == "resident" else p["distance"], now=lambda: 100,
+                   as_timestamp=lambda value, default=None: value if value is not None else default)
         for key in ("intent", "manual_targets"):
             ctx[key] = render(templates[key], ctx)
         return ctx
 
-    def decide(self, entity="room", trigger=None):
+    def decide(self, entity="room", trigger=None, apply=False):
         ctx = self.context(trigger or dict(id="report", payload_json=self.report))
         if not render(config["conditions"][0]["value_template"], ctx):
             return "keep"
-        item = dict(entity=entity, helper=entity + "_request", home=20, away=16)
-        if entity == "water":
-            item.update(home=53, away=40)
+        inputs = dict(room_home=20, room_away=16, water_home=53, water_away=40)
+        template = next(row for row in config["actions"][0]["repeat"]["for_each"]
+                        if row["entity"] == entity)
+        item = {key: inputs.get(value, value) for key, value in template.items()}
         ctx["repeat"] = dict(item=item)
         for key, template in sequence[0]["variables"].items():
             ctx[key] = render(template, ctx)
         for branch in sequence[1]["choose"]:
-            if render(branch["conditions"], ctx):
-                action = branch["sequence"][0]
-                if action["action"] == "climate.set_temperature":
+            if not render(branch["conditions"], ctx):
+                continue
+            for action in branch["sequence"]:
+                if "if" in action:
+                    if not render(action["if"], ctx):
+                        continue
+                    action = action["then"][0]
+                target = render(action["target"]["entity_id"], ctx)
+                if action["action"] == "input_number.set_value":
+                    value = action["data"]["value"]
+                    if apply:
+                        self.state[target] = str(render(value, ctx) if isinstance(value, str) else value)
+                elif action["action"] == "climate.set_temperature":
+                    self.assertEqual(entity, target)
                     return render(action["data"]["temperature"], ctx)
-                return render(action["data"]["option"], ctx)
+                elif action["action"] == "input_select.select_option":
+                    option = render(action["data"]["option"], ctx)
+                    if apply:
+                        self.state[target] = option
+                    return option
+                else:
+                    self.fail(action["action"])
         return "keep"
+
+    def test_manual_preset_during_pending_command(self):
+        for attempts in ("0", "1.0", "3"):
+            self.state.update(room_attempts=attempts, room_request="home")
+            event = dict(id="adjustment", entity_id="room",
+                         from_state=dict(state="heat", attributes=dict(temperature=20)),
+                         to_state=dict(state="heat", attributes=dict(temperature=16)))
+            self.assertEqual(self.decide(trigger=event, apply=True), "manual")
+            self.assertEqual(self.decide(), "keep")
+            self.assertEqual(self.state["water_request"], "idle")
+
+    def test_turning_away_while_disconnected(self):
+        for km in (4.5, 14):
+            self.state.update(room_request="approach", resident="work", water_request="away")
+            self.report["slave"]["connected"] = False
+            event = dict(id="presence", from_state=person("work", 4), to_state=person("work", km))
+            self.assertEqual(self.decide(trigger=event, apply=True), "idle")
+            self.assertEqual(self.decide("water", event), "keep")
+            self.report["slave"]["connected"] = True
+            self.assertEqual(self.decide(), "keep")
+
+    def test_recheck_approach_at_reconnect(self):
+        self.state.update(room_request="approach", resident="not_home")
+        self.assertEqual(self.decide(), 20)
+        for self.km, self.source, self.request_time in (
+                (14, "gps", 0), (None, "gps", 0), (3, "other", 0), (3, "gps", -800)):
+            self.assertEqual(self.decide(), "idle")
+
+    def test_bound_and_reset_attempts(self):
+        for i in range(3):
+            self.assertEqual(self.decide(apply=True), 20)
+            self.assertEqual(self.state["room_attempts"], str(i + 1))
+            self.assertEqual(self.state["water_attempts"], "0.0")
+        self.last_run = 90
+        self.assertEqual(self.decide(), "keep")
+        self.last_run = 80
+        self.report["heatercircuit"][0]["roomsetpoint"] = 20
+        self.assertEqual(self.decide(), "idle")  # Last command was confirmed.
+        self.report["heatercircuit"][0]["roomsetpoint"] = 16
+        self.assertEqual(self.decide(apply=True), "failed")
+        self.assertEqual(self.decide(), "keep")
+        event = dict(id="presence", from_state=person("work", 5), to_state=person("work", 4))
+        self.assertEqual(self.decide(trigger=event), "keep")
+        event = dict(id="presence", from_state=person("home"), to_state=person("work"))
+        self.assertEqual(self.decide(trigger=event, apply=True), "away")
+        self.assertEqual(self.state["room_attempts"], "0")
+
+    def test_attempts_not_spent_offline_or_reset_by_repeated_approach(self):
+        self.state.update(room_request="approach", resident="work", room_attempts="2")
+        self.report["slave"]["connected"] = False
+        self.assertEqual(self.decide(apply=True), "keep")
+        event = dict(id="presence", from_state=person("work", 5), to_state=person("work", 4))
+        self.assertEqual(self.decide(trigger=event, apply=True), "keep")
+        self.assertEqual(self.state["room_attempts"], "2")
+        self.report["slave"]["connected"] = True
+        self.state["room_attempts"] = "unavailable"
+        self.assertEqual(self.decide(), "keep")
 
     def test_tracker(self):
         for invalid in ("unknown", "unavailable"):
@@ -98,6 +179,7 @@ class Presence(unittest.TestCase):
     def test_failed_or_optimistic_command(self):
         self.assertEqual(self.decide(), 20)
         self.targets["room"] = 20  # optimistic HA echo, no firmware confirmation
+        self.state["room_attempts"] = "1.0"
         self.last_run = 95
         self.assertEqual(self.decide(), "keep")
         self.last_run = 80
@@ -136,7 +218,7 @@ class Presence(unittest.TestCase):
                      to_state=dict(state="heat", attributes=dict(temperature=40)))
         self.assertEqual(self.decide("water", event), "manual")
         self.assertEqual(self.decide("room", event), "keep")
-        self.state["water_request"] = "away"
+        self.state.update(water_request="away", water_attempts="1.0")
         self.assertEqual(self.decide("water", event), "keep")
         self.state["water_request"] = "idle"
         event["from_state"]["state"] = "unavailable"

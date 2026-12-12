@@ -3,7 +3,9 @@ blueprint:
   domain: automation
   description: >-
     Follow presence for the first heating circuit and hot water. Give each
-    climate its own input_select with options idle, away, home, approach, manual.
+    climate an input_select with options idle, away, home, approach, manual, failed
+    and a separate input_number from 0 to 3 with step 1 and no initial value.
+    Three unconfirmed commands stop retries until the next arrival or departure.
     A user command or an unsolicited target change holds that climate.
     To resume, restore a preset and select idle on its helper.
   input:
@@ -36,6 +38,14 @@ blueprint:
       name: Hot water request helper
       selector:
         entity: {domain: input_select}
+    room_attempts:
+      name: Room command attempts
+      selector:
+        entity: {domain: input_number}
+    water_attempts:
+      name: Hot water command attempts
+      selector:
+        entity: {domain: input_number}
     room_home:
       name: Room home temperature
       selector:
@@ -96,7 +106,13 @@ variables:
             and curr.attributes.get('source') == tracker %}
         {% set before = distance('zone.home', prev) %}
         {% set after = distance('zone.home', curr) %}
-        {{ 'approach' if before is number and after is number and after <= 5 and before - after >= 0.1 else 'ignore' }}
+        {% if after is not number or after > 5 or (before is number and after - before >= 0.1) %}
+          {{ 'withdraw' }}
+        {% elif before is number and before - after >= 0.1 %}
+          {{ 'approach' }}
+        {% else %}
+          {{ 'ignore' }}
+        {% endif %}
       {% else %}
         {{ 'ignore' }}
       {% endif %}
@@ -110,12 +126,11 @@ variables:
     {% elif intent == 'adjustment' %}
       {% set prev = trigger.from_state %}
       {% set curr = trigger.to_state %}
-      {% set helper = room_request if trigger.entity_id == room else water_request %}
       {% set invalid = ['unknown', 'unavailable'] %}
       {{ [trigger.entity_id] if prev is not none and curr is not none and
          prev.state not in invalid and curr.state not in invalid and
          prev.attributes.get('temperature') is number and curr.attributes.get('temperature') is number and
-         prev.attributes.temperature != curr.attributes.temperature and is_state(helper, 'idle') else [] }}
+         prev.attributes.temperature != curr.attributes.temperature else [] }}
     {% else %}
       {{ [] }}
     {% endif %}
@@ -125,23 +140,25 @@ conditions:
     value_template: >-
       {{ (intent in requests and
           (states(room_request) not in [intent, 'manual'] or states(water_request) not in [intent, 'manual'])) or
+         (intent == 'withdraw' and 'approach' in [states(room_request), states(water_request)]) or
          room in manual_targets or water in manual_targets or
          (intent == 'report' and
           (states(room_request) in requests or states(water_request) in requests) and
           trigger.payload_json is defined and trigger.payload_json is mapping and
           trigger.payload_json.get('slave') is mapping and trigger.payload_json.slave.get('connected') == true and
-          has_value(resident) and
-          as_timestamp(now()) - as_timestamp(this.attributes.get('last_triggered'), 0) >= 15) }}
+          has_value(resident)) }}
 
 actions:
   - repeat:
       for_each:
         - entity: !input room
           helper: !input room_request
+          counter: !input room_attempts
           home: !input room_home
           away: !input room_away
         - entity: !input water
           helper: !input water_request
+          counter: !input water_attempts
           home: !input water_home
           away: !input water_away
       sequence:
@@ -149,6 +166,7 @@ actions:
             entity: "{{ repeat.item.entity }}"
             helper: "{{ repeat.item.helper }}"
             pending: "{{ states(helper) }}"
+            attempts: "{{ states(repeat.item.counter) | int(-1) }}"
             presets: "{{ [repeat.item.home, repeat.item.away] }}"
             # Only a fresh controller report can confirm a requested temperature.
             reported: >-
@@ -161,32 +179,62 @@ actions:
                 {{ none }}
               {% endif %}
             desired: "{{ repeat.item.away if pending == 'away' else repeat.item.home }}"
+            # Recheck the live location after outages, even if a tracker event was missed.
+            approach_valid: >-
+              {% if pending == 'approach' and intent == 'report' and
+                    not is_state(resident, 'home') and state_attr(resident, 'source') == tracker %}
+                {% set km = distance('zone.home', resident) %}
+                {{ km is number and km <= 5 and
+                   as_timestamp(now()) - as_timestamp(states[helper].last_changed) < 900 }}
+              {% else %}
+                {{ false }}
+              {% endif %}
+            # Only an adjustment to our own outstanding target can be an echo.
+            # A user service call always wins, including a change to a preset.
             decision: >-
               {% set current = state_attr(entity, 'temperature') %}
               {% if entity in manual_targets %}
-                {{ 'manual' }}
-              {% elif pending not in requests + ['idle'] %}
+                {% set echo = intent == 'adjustment' and pending in requests and
+                              attempts > 0 and trigger.to_state.attributes.temperature == desired %}
+                {{ 'keep' if echo else 'manual' }}
+              {% elif pending == 'manual' or attempts < 0 or not has_value(helper) %}
                 {{ 'keep' }}
+              {% elif intent == 'withdraw' and pending == 'approach' %}
+                {{ 'idle' }}
               {% elif intent in requests %}
-                {{ 'idle' if has_value(entity) and current is number and current not in presets else intent }}
-              {% elif intent != 'report' or pending == 'idle' %}
+                {% if pending == intent or (pending == 'failed' and intent == 'approach') %}
+                  {{ 'keep' }}
+                {% else %}
+                  {{ 'idle' if has_value(entity) and current is number and current not in presets else intent }}
+                {% endif %}
+              {% elif intent != 'report' or pending not in requests %}
                 {{ 'keep' }}
               {% elif (pending == 'away' and is_state(resident, 'home')) or
                       (pending == 'home' and not is_state(resident, 'home')) %}
+                {{ 'idle' }}
+              {% elif pending == 'approach' and not approach_valid %}
                 {{ 'idle' }}
               {% elif not has_value(entity) or current is not number or reported is not number %}
                 {{ 'keep' }}
               {% elif current not in presets or reported not in presets or reported == desired %}
                 {{ 'idle' }}
-              {% elif as_timestamp(now()) - as_timestamp(states[entity].last_changed) < 10 %}
+              {% elif as_timestamp(now()) - as_timestamp(states[entity].last_changed) < 10 or
+                      (attempts > 0 and as_timestamp(now()) - as_timestamp(states[repeat.item.counter].last_changed) < 15) %}
                 {{ 'keep' }}
+              {% elif attempts >= 3 %}
+                {{ 'failed' }}
               {% else %}
                 {{ 'send' }}
               {% endif %}
         - choose:
             - conditions: "{{ decision == 'send' }}"
               sequence:
-                # A failed command stays pending. Subsequent reports retry at most every 15 seconds.
+                # Record the attempt first, including failed service calls.
+                - action: input_number.set_value
+                  target:
+                    entity_id: "{{ repeat.item.counter }}"
+                  data:
+                    value: "{{ attempts + 1 }}"
                 - action: climate.set_temperature
                   continue_on_error: true
                   target:
@@ -195,6 +243,13 @@ actions:
                     temperature: "{{ desired }}"
             - conditions: "{{ decision not in ['keep', pending] }}"
               sequence:
+                - if: "{{ decision in requests and attempts != 0 }}"
+                  then:
+                    - action: input_number.set_value
+                      target:
+                        entity_id: "{{ repeat.item.counter }}"
+                      data:
+                        value: 0
                 - action: input_select.select_option
                   target:
                     entity_id: "{{ helper }}"
