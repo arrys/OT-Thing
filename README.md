@@ -200,6 +200,11 @@ The device subscribes to control topics under `otthing/<device-id>/<key>/set`; `
 
 The web API also publishes changes to the corresponding MQTT `/set` topics. Most settings are retained and can be replayed after reconnecting. Turbo commands, bypass changes and cooling percentages are published without retention.
 
+With a local room or DHW schedule enabled, a manual target holds until the
+next scheduled change. That circuit ignores retained target replays, including
+at boot. Live MQTT and dashboard commands still apply. Empty or disabled
+schedules allow retained targets to be restored.
+
 The live web and MQTT temperature commands accept decimal values in °C.
 Room targets are 10–30, DHW targets 5–65 and flow targets 20 through the
 configured circuit maximum. A live flow target of zero explicitly selects

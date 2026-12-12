@@ -35,5 +35,5 @@ public:
     void setSetpointRU(const double temp);
     double getSetpointRU() const;
     bool sendDiscoveries(const bool en);
-    void resetScheduler();
+    bool acceptsRetainedTarget() const { return schedule.acceptsRetained(); }
 };

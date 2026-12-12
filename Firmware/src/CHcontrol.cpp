@@ -276,10 +276,6 @@ void CHcontrol::setFlowTemp(const double temp, const Sensor::Source src) {
     lastFlowTempSrc = src;
 }
 
-void CHcontrol::resetScheduler() {
-    schedule.reset();
-}
-
 bool CHcontrol::masterOverrideTempActive() const {
     return devconfig.masterOvrdEnabled && ovrdTemp.active;
 }

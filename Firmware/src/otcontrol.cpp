@@ -461,11 +461,6 @@ void OTControl::setOtValue(OTValue *otval, const OpenThermMessageType mt, const 
     }
 }
 
-void OTControl::resetScheduler(const uint8_t channel) {
-    if (channel < NUM_HEATCIRCUITS)
-        chcontrol[channel].resetScheduler();
-}
-
 void OTControl::startScanIds() {
     id_scan = 0;
 }

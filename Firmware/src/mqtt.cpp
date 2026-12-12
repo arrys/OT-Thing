@@ -258,9 +258,9 @@ bool Mqtt::setValue(const String &key, const String &value, const bool viaHttp, 
         const auto temp = MqttCommands::hotWater.parse(payload);
         if (!temp)
             return false;
+        if (retained && !otcontrol.dhwControl.acceptsRetainedTarget())
+            return false;
         otcontrol.dhwControl.setSetpoint(*temp, lastSrc);
-        if (retained)
-            otcontrol.dhwControl.resetScheduler();
         break;
     }   
 
@@ -317,9 +317,9 @@ bool Mqtt::setValue(const String &key, const String &value, const bool viaHttp, 
         const auto temp = MqttCommands::roomTarget.parse(payload);
         if (!temp)
             return false;
+        if (retained && !otcontrol.acceptsRetainedRoomTarget(ch))
+            return false;
         roomSetPoint[ch].set(*temp, Sensor::SOURCE_MQTT, lastSrc);
-        if (retained)
-            otcontrol.resetScheduler(ch);
         otcontrol.forceFlowCalc(ch);
         break;
     }

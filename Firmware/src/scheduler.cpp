@@ -1,30 +1,27 @@
 #include "scheduler.h"
+#include <cstdlib>
+#include <cstring>
+#include <string>
 
 void Scheduler::setConfig(JsonObject obj) {
     std::vector<SchedulerEntry> next;
-    
-    JsonArray schArr = obj[F("entries")].as<JsonArray>();
-    for (JsonObject schObj : schArr) {
-        SchedulerEntry entry;
-        
-        entry.days = 0;
-        String daysStr = schObj[F("days")].as<String>();
-        while (!daysStr.isEmpty()) {
-            char d = daysStr.charAt(0);
-            entry.days |= 1<<(d - '0'); // bitmask for days, bit 0 = Sunday, bit 6 = Saturday
-            daysStr.remove(0, 1);
-        }
-        
-        entry.temp = schObj[F("temp")] | 20.0;
-
-        String timeStr = schObj[F("time")].as<String>(); // format HH:MM
-        int hours = atoi(timeStr.substring(0, 2).c_str()); // get hours
-        int minutes = atoi(timeStr.substring(3, 5).c_str()); // get minutes
-        entry.time = hours * 60 + minutes;
-
+    JsonArray slots = obj["entries"].as<JsonArray>();
+    for (JsonObject item : slots) {
+        SchedulerEntry entry{};
+        for (char day : item["days"].as<std::string>())
+            if (day >= '0' && day <= '6')
+                entry.days |= 1 << (day - '0'); // Sunday is bit 0
+        if (!entry.days)
+            continue;
+        entry.temp = item["temp"] | 20.0;
+        const char *time = item["time"] | "";
+        if (std::strlen(time) != 5 || time[2] != ':' || std::strspn(time, "0123456789") != 2 ||
+                std::strspn(time + 3, "0123456789") != 2 || std::atoi(time) > 23 || std::atoi(time + 3) > 59)
+            continue;
+        entry.time = std::atoi(time) * 60 + std::atoi(time + 3);
         next.push_back(entry);
     }
-    const bool enabled = obj[F("enabled")] | false;
+    const bool enabled = (obj["enabled"] | false) && !next.empty();
     if (active != enabled || entries != next) {
         entries.swap(next);
         active = enabled;
@@ -32,49 +29,32 @@ void Scheduler::setConfig(JsonObject obj) {
     }
 }
 
-int8_t Scheduler::getCurrentIdx() const {
-    if (!active || entries.empty())
-        return -1;
+bool Scheduler::getSetpoint(double &temp, const tm &now) {
+    if (!active)
+        return false;
 
-    struct tm timeinfo;
-    int8_t result = -1;
-    if (!getLocalTime(&timeinfo, 0)) {
-        return lastIdx;
-    }
-
-    for (int8_t back=0; back < 7; back++) {
-        uint8_t day = (timeinfo.tm_wday - back + 7) % 7;
-        uint16_t thresh = (back == 0) ? (timeinfo.tm_hour * 60 + timeinfo.tm_min) : 24*60; // for current day use current time as threshold, for previous days use 24:00
-        int16_t bestMins = -1;
-        for (auto &entry: entries) {
-            if ( (entry.days & (1 << day)) == 0)
-                continue; // entry not active on this day
-            if ( (entry.time <= thresh) && (entry.time > bestMins)) {
-                bestMins = entry.time;
-                result = &entry - &entries[0]; // index of entry
-            }
+    // Include last week's occurrence before today's first switch point.
+    for (int back = 0; back <= 7; ++back) {
+        const int day = (now.tm_wday - back + 7) % 7;
+        const int limit = back == 0 ? now.tm_hour * 60 + now.tm_min : 24 * 60;
+        int best = -1;
+        for (size_t i = 0; i < entries.size(); ++i) {
+            const auto &entry = entries[i];
+            if ((entry.days & (1 << day)) && entry.time <= limit &&
+                    (best < 0 || entry.time > entries[best].time))
+                best = static_cast<int>(i);
         }
-        if (result > -1)
-            break;
-    }
+        if (best < 0)
+            continue;
 
-    return result;
-}
-
-bool Scheduler::getSetpoint(double &temp) {
-    int8_t idx = getCurrentIdx();
-
-    if (idx != lastIdx) {
-        lastIdx = idx;
-        
-        if (idx > -1) {
-            temp = entries[idx].temp;
-            return true;
-        }
+        // A single entry can recur on multiple days. Crossing midnight
+        // alone must not undo an override of yesterday's last slot.
+        if (best == lastIdx && (back > 0 || lastDay == now.tm_yday))
+            return false;
+        lastIdx = best;
+        lastDay = back == 0 ? now.tm_yday : -1;
+        temp = entries[best].temp;
+        return true;
     }
     return false;
-}
-
-void Scheduler::reset() {
-    lastIdx = -1;
 }

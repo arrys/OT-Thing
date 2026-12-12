@@ -90,7 +90,7 @@ public:
     bool sendDiscoveries(const bool en);
     void setFlowTemp(const double temp, const Sensor::Source src);
     void flameChange(const bool newFlame);
-    void resetScheduler();
+    bool acceptsRetainedTarget() const { return schedule.acceptsRetained(); }
     bool masterOverrideTempActive() const;
     double flowMin;
     ChannelOverride<bool> ovrdOn;

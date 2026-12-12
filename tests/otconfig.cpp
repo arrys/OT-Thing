@@ -1,6 +1,7 @@
 #include "otconfig.h"
 #include "configfile.h"
 #include "savedsetting.h"
+#include "scheduler.h"
 #include <cassert>
 #include <fstream>
 
@@ -95,7 +96,41 @@ static void safeSave() {
     }
 }
 
+static void scheduleReconnection() {
+    JsonDocument doc;
+    assert(!deserializeJson(doc, R"({"enabled":true,"entries":[{"days":"12345","time":"08:00","temp":40}]})"));
+    auto config = doc.as<JsonObject>();
+    Scheduler schedule;
+    assert(schedule.acceptsRetained());
+    schedule.setConfig(config);
+    assert(!schedule.acceptsRetained());
+    tm now{};
+    now.tm_yday = 50;
+    now.tm_wday = 1;
+    now.tm_hour = 9;
+    double target = 0;
+    assert(schedule.getSetpoint(target, now) && target == 40);
+    target = 53; // live override
+    schedule.setConfig(config); // profile save
+    assert(!schedule.acceptsRetained());
+    assert(!schedule.getSetpoint(target, now) && target == 53);
+    ++now.tm_yday;
+    ++now.tm_wday;
+    now.tm_hour = 7;
+    assert(!schedule.getSetpoint(target, now) && target == 53);
+    now.tm_hour = 8;
+    assert(schedule.getSetpoint(target, now) && target == 40);
+    config["enabled"] = false;
+    schedule.setConfig(config);
+    assert(schedule.acceptsRetained() && !schedule.getSetpoint(target, now));
+    config["enabled"] = true;
+    config["entries"].clear();
+    schedule.setConfig(config);
+    assert(schedule.acceptsRetained());
+}
+
 int main() {
+    scheduleReconnection();
     safeSave();
     chOffTemperature();
     profileSave();
