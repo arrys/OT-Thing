@@ -359,6 +359,62 @@ class Presence(unittest.TestCase):
         self.assertEqual(self.decide("water", event, True), "manual")
         self.assertEqual(self.state["water_command"], "idle")
 
+    def test_late_preheat_after_cancellation_and_retry_interval(self):
+        for entity, away, home in (("water", 40, 53), ("room", 16, 20)):
+            for mqtt_first in (True, False):
+                self.setUp()
+                self.state.update(resident="work", room_request="idle")
+                data, key = ((self.report["dhw"], "setpoint") if entity == "water"
+                             else (self.report["heatercircuit"][0], "roomsetpoint"))
+                self.targets[entity] = data[key] = away
+                approach = dict(id="presence", from_state=person("work", 6), to_state=person("work", 3))
+                withdraw = dict(id="presence", from_state=person("work", 3), to_state=person("work", 6))
+                self.assertEqual(self.decide(entity, approach, True), "approach_away")
+                self.assertEqual(self.decide(entity, apply=True), home)
+                self.assertEqual(self.decide(entity, withdraw, True), "away")
+                self.last_run = 84
+                self.request_time = 85
+                self.assertEqual(self.decide(entity, apply=True), "keep")
+                self.assertEqual(self.state[entity + "_command"], "home")
+                self.assertEqual(self.state[entity + "_attempts"], "1")
+                if mqtt_first:
+                    data[key] = home
+                    self.assertEqual(self.decide(entity, apply=True), "keep")
+                self.targets[entity] = home
+                self.assertEqual(self.decide(entity, self.adjustment(entity, away, home), True), "keep")
+                if not mqtt_first:
+                    self.assertEqual(self.decide(entity, apply=True), "keep")
+                data[key] = home
+                self.assertEqual(self.decide(entity, apply=True), away)
+                self.assertEqual(self.state[entity + "_command"], "away")
+                self.targets[entity] = data[key] = away
+                self.assertEqual(self.decide(entity, apply=True), "idle")
+                self.assertEqual(self.state[entity + "_attempts"], "0")
+
+    def test_cancelled_preheat_respects_manual_and_expires(self):
+        self.state.update(water_request="away", water_command="home", water_attempts="1", resident="work")
+        self.targets["water"] = self.report["dhw"]["setpoint"] = 40
+        self.assertEqual(self.decide("water", apply=True), "keep")
+        change = self.adjustment("water", 40, 53)
+        change["to_state"]["context"] = dict(user_id="me")
+        self.assertEqual(self.decide("water", change), "manual")
+        self.assertEqual(self.decide("water", self.adjustment("water", 40, 49)), "manual")
+        self.request_time = -801
+        self.assertEqual(self.decide("water", apply=True), "idle")
+        self.assertEqual(self.state["water_command"], "idle")
+        self.assertEqual(self.decide("water", self.adjustment("water", 40, 53)), "manual")
+
+    def test_late_success_of_last_preheat_allows_away_correction(self):
+        self.state.update(water_request="away", water_command="home", water_attempts="3", resident="work")
+        self.targets["water"] = self.report["dhw"]["setpoint"] = 40
+        self.assertEqual(self.decide("water", apply=True), "keep")
+        self.assertEqual(self.state["water_attempts"], "3")
+        self.targets["water"] = self.report["dhw"]["setpoint"] = 53
+        self.assertEqual(self.decide("water", apply=True), "keep")
+        self.assertEqual(self.state["water_attempts"], "0")
+        self.assertEqual(self.state["water_request"], "away")
+        self.assertEqual(self.decide("water", apply=True), 40)
+
     def test_missing_command_helper_stops_sends(self):
         self.state["room_command"] = "unavailable"
         self.assertEqual(self.decide(), "keep")
