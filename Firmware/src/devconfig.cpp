@@ -4,6 +4,7 @@
 #include <nvs.h>
 #include <SHA2Builder.h>
 #include "devconfig.h"
+#include "configfile.h"
 #include "mqtt.h"
 #include "otcontrol.h"
 #include "sensors.h"
@@ -182,11 +183,11 @@ File DevConfig::getFile() {
     return LittleFS.open(FPSTR(CFG_FILENAME), "r");
 }
 
-void DevConfig::write(String &str) {
-    File f = LittleFS.open(FPSTR(CFG_FILENAME), "w");
-    f.write((uint8_t *) str.c_str(), str.length());
-    f.close();
+bool DevConfig::write(std::string_view json) {
+    if (!replaceConfig(LittleFS, CFG_FILENAME, json))
+        return false;
     writeBufFlag = true;
+    return true;
 }
 
 void DevConfig::remove() {

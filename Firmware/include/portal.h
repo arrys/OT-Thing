@@ -7,7 +7,6 @@ class AsyncWebServerRequest;
 
 class Portal {
 private:
-    String confBuf;
     String sessionToken;
     uint32_t sessionExpiryMs;
     bool configModeActive;

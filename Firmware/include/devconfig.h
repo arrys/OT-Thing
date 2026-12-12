@@ -2,6 +2,7 @@
 #define _devconfig_h
 
 #include <Arduino.h>
+#include <string_view>
 #include <ArduinoJson.h>
 #include <LittleFS.h>
 
@@ -17,7 +18,7 @@ public:
     DevConfig();
     bool begin();
     File getFile();
-    void write(String &str);
+    bool write(std::string_view json);
     void remove();
     bool blwCoolingOff() const;
     bool setBlwCoolingOff(bool off);

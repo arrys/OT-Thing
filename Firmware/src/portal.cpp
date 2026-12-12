@@ -159,41 +159,38 @@ void Portal::begin(bool configMode) {
             request->send(404);
     });
 
-    websrv.on(PSTR("/config"), HTTP_POST, 
+    websrv.on(PSTR("/config"), HTTP_POST,
         [this] (AsyncWebServerRequest *request) {
-        },
-        [] (AsyncWebServerRequest *request, const String &filename, size_t index, uint8_t *data, size_t len, bool final) {
-        },
-        [this] (AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total) {
             if (!ensureAuthorized(request))
                 return;
-
-            static String confBuf;
-            if (!index)
-                confBuf.clear();
-
-            confBuf.concat((const char*) data, len);
-
-            if (confBuf.length() == total) {
-                JsonDocument doc;
-                if (deserializeJson(doc, confBuf) != DeserializationError::Ok) {
-                    confBuf.clear();
-                    request->send(400);
-                    return;
-                }
-
-                // A stale browser must not switch off a newer HA bypass
-                // command between status polls. The switch uses /set first.
-                if (request->hasParam("checkBypass") && otcontrol.activeBypass()
-                        && !OTProtocol::readPortConfig(doc.as<JsonObjectConst>()).bypass) {
-                    confBuf.clear();
-                    request->send(409);
-                    return;
-                }
-                devconfig.write(confBuf);
-                confBuf.clear();
-                request->send(200);
+            const auto *body = static_cast<const char *>(request->_tempObject);
+            const size_t size = request->contentLength();
+            if (!body || !size) {
+                request->send(size ? 503 : 400);
+                return;
             }
+            JsonDocument doc;
+            if (deserializeJson(doc, body, size) != DeserializationError::Ok || !doc.is<JsonObject>()) {
+                request->send(400);
+                return;
+            }
+            // A stale browser must not switch off a newer HA bypass
+            // command between status polls. The switch uses /set first.
+            if (request->hasParam("checkBypass") && otcontrol.activeBypass()
+                    && !OTProtocol::readPortConfig(doc.as<JsonObjectConst>()).bypass) {
+                request->send(409);
+                return;
+            }
+            request->send(devconfig.write({body, size}) ? 200 : 507);
+        },
+        nullptr,
+        [this] (AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total) {
+            // Keep overlapping uploads separate. ESPAsyncWebServer frees
+            // _tempObject even if the client disconnects mid-request.
+            if (!index && total && (configModeActive || !devconfig.isAuthConfigured() || hasValidSession(request)))
+                request->_tempObject = calloc(total, 1);
+            if (request->_tempObject && index <= total && len <= total - index)
+                memcpy(static_cast<char *>(request->_tempObject) + index, data, len);
         }
     );
 
