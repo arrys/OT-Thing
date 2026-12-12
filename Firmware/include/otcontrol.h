@@ -155,6 +155,7 @@ public:
     void setOverrideChFlow(const bool ovrd, const uint8_t channel);
     void setMaxMod(const int mm);
     void setRoomMode(const HADiscovery::ClimateMode mode, const uint8_t channel);
+    double flowMaximum(uint8_t channel) const { return chcontrol[channel].getFlowMax(); }
     void setFlowMin(const double flowMin, const uint8_t channel);
     void setBypass(bool enabled);
     bool activeBypass() const { return init && bypass.enabled(); }

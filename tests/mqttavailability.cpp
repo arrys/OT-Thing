@@ -24,7 +24,31 @@ struct Client {
     }
 };
 
+static void temperatures() {
+    using namespace MqttCommands;
+    for (std::string_view payload : {"", "unknown", "unavailable", "53xyz", "26 C", " 21", "21 ",
+                                     "1e1", "+21", "21.", ".5", "nan", "-inf", "0x0", "-0", "0junk",
+                                     "1.2.3", "99999999999999999999999999999999999999999999"}) {
+        assert(!hotWater.parse(payload));
+        assert(!roomTarget.parse(payload));
+        assert(!flowTemperature(payload, 60, false));
+    }
+    assert(!hotWater.parse(std::string_view("53\0abc", 6)));
+    assert(hotWater.parse("5") == 5 && hotWater.parse("53.0") == 53 && hotWater.parse("65") == 65);
+    assert(!hotWater.parse("0") && !hotWater.parse("4.9") && !hotWater.parse("65.1") && !hotWater.parse("82"));
+    assert(flowTemperature("0.0", 40, false) == 0 && !flowTemperature("0", 40, true));
+    assert(flowTemperature("36.6", 40, true) == 36.6 && flowTemperature("40", 40, false) == 40);
+    assert(!flowTemperature("19.9", 40, false) && !flowTemperature("41", 40, false));
+    assert(minimumFlow(40).parse("10") == 10 && !minimumFlow(40).parse("41"));
+    assert(!minimumFlow(60).parse("51"));
+    assert(outside.parse("-12.5") == -12.5 && !outside.parse("-31") && !outside.parse("46"));
+    assert(room.parse("0") == 0 && !room.parse("-1") && !room.parse("31"));
+    assert(roomTarget.parse("19.5") == 19.5 && !roomTarget.parse("9") && !roomTarget.parse("31"));
+    assert(turboShift.parse("5") == 5 && !turboShift.parse("16"));
+}
+
 int main() {
+    temperatures();
     using MqttCommands::liveSwitch;
     static_assert(liveSwitch("ON", false) == true && liveSwitch("OFF", false) == false);
     static_assert(!liveSwitch("ON", true) && !liveSwitch("OFF", true));

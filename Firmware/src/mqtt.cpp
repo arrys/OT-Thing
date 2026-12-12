@@ -236,6 +236,7 @@ bool Mqtt::setValue(const String &key, const String &value, const bool viaHttp, 
 
     const Sensor::Source lastSrc = viaHttp ? Sensor::SOURCE_HTTP : Sensor::SOURCE_MQTT;
     bool retain = true;
+    const std::string_view payload{value.c_str(), value.length()};
 
     switch (etop) {
     case TOPIC_UNKNOWN: {
@@ -246,14 +247,18 @@ bool Mqtt::setValue(const String &key, const String &value, const bool viaHttp, 
     }
 
     case TOPIC_OUTSIDETEMP: {
-        double d = value.toFloat();
-        outsideTemp.set(d, Sensor::SOURCE_MQTT, lastSrc);
+        const auto temp = MqttCommands::outside.parse(payload);
+        if (!temp)
+            return false;
+        outsideTemp.set(*temp, Sensor::SOURCE_MQTT, lastSrc);
         break;
     }
 
     case TOPIC_DHWSETTEMP: {
-        double d = value.toFloat();
-        otcontrol.dhwControl.setSetpoint(d, lastSrc);
+        const auto temp = MqttCommands::hotWater.parse(payload);
+        if (!temp)
+            return false;
+        otcontrol.dhwControl.setSetpoint(*temp, lastSrc);
         if (retained)
             otcontrol.dhwControl.resetScheduler();
         break;
@@ -268,15 +273,21 @@ bool Mqtt::setValue(const String &key, const String &value, const bool viaHttp, 
 
     case TOPIC_CHSETTEMP1:
     case TOPIC_CHSETTEMP2: {
-        double d = value.toFloat();
-        otcontrol.setChTemp(d, (uint8_t) (etop - TOPIC_CHSETTEMP1), lastSrc);
+        const uint8_t ch = etop - TOPIC_CHSETTEMP1;
+        const auto temp = MqttCommands::flowTemperature(payload, otcontrol.flowMaximum(ch), retained);
+        if (!temp)
+            return false;
+        otcontrol.setChTemp(*temp, ch, lastSrc);
         break;
     }
 
     case TOPIC_CHMINTEMP1:
     case TOPIC_CHMINTEMP2: {
-        double d = value.toFloat();
-        otcontrol.setFlowMin(d, (uint8_t) (etop - TOPIC_CHMINTEMP1));
+        const uint8_t ch = etop - TOPIC_CHMINTEMP1;
+        const auto temp = MqttCommands::minimumFlow(otcontrol.flowMaximum(ch)).parse(payload);
+        if (!temp)
+            return false;
+        otcontrol.setFlowMin(*temp, ch);
         break;
     }
 
@@ -292,8 +303,10 @@ bool Mqtt::setValue(const String &key, const String &value, const bool viaHttp, 
     case TOPIC_ROOMTEMP1:
     case TOPIC_ROOMTEMP2: {
         const uint8_t ch = (uint8_t) (etop - TOPIC_ROOMTEMP1);
-        double d = value.toFloat();
-        roomTemp[ch].set(d, Sensor::SOURCE_MQTT, lastSrc);
+        const auto temp = MqttCommands::room.parse(payload);
+        if (!temp)
+            return false;
+        roomTemp[ch].set(*temp, Sensor::SOURCE_MQTT, lastSrc);
         otcontrol.forceFlowCalc(ch);
         break;
     }
@@ -301,8 +314,10 @@ bool Mqtt::setValue(const String &key, const String &value, const bool viaHttp, 
     case TOPIC_ROOMSETPOINT1:
     case TOPIC_ROOMSETPOINT2: {
         const uint8_t ch = (uint8_t) (etop - TOPIC_ROOMSETPOINT1);
-        double d = value.toFloat();
-        roomSetPoint[ch].set(d, Sensor::SOURCE_MQTT, lastSrc);
+        const auto temp = MqttCommands::roomTarget.parse(payload);
+        if (!temp)
+            return false;
+        roomSetPoint[ch].set(*temp, Sensor::SOURCE_MQTT, lastSrc);
         if (retained)
             otcontrol.resetScheduler(ch);
         otcontrol.forceFlowCalc(ch);
@@ -356,7 +371,7 @@ bool Mqtt::setValue(const String &key, const String &value, const bool viaHttp, 
     }
 
     case TOPIC_BYPASS: {
-        const auto requested = MqttCommands::liveSwitch({value.c_str(), value.length()}, retained);
+        const auto requested = MqttCommands::liveSwitch(payload, retained);
         if (!requested.has_value())
             return false;
         otcontrol.setBypass(*requested);
@@ -376,14 +391,14 @@ bool Mqtt::setValue(const String &key, const String &value, const bool viaHttp, 
         if (otcontrol.profile().forceCooling) {
             // BLW remembers its own switch. Ignore pre-selection replays
             // and avoid publishing the HTTP command back to the same switch.
-            const auto requested = MqttCommands::liveSwitch({value.c_str(), value.length()}, retained);
+            const auto requested = MqttCommands::liveSwitch(payload, retained);
             return requested && otcontrol.setCoolingMode(*requested);
         }
         otcontrol.setCoolingMode(strToBool(value));
         break;
 
     case TOPIC_COOLINGCTRL: {
-        const auto percent = MqttCommands::coolingPercent({value.c_str(), value.length()}, retained);
+        const auto percent = MqttCommands::coolingPercent(payload, retained);
         if (!percent)
             return false;
         otcontrol.setCoolingCtrl(*percent);
@@ -394,8 +409,10 @@ bool Mqtt::setValue(const String &key, const String &value, const bool viaHttp, 
     case TOPIC_TURBOSHIFT1:
     case TOPIC_TURBOSHIFT2: {
         const uint8_t ch = (uint8_t) (etop - TOPIC_TURBOSHIFT1);
-        double d = value.toFloat();
-        otcontrol.setTurboShift(d, ch);
+        const auto temp = MqttCommands::turboShift.parse(payload);
+        if (!temp)
+            return false;
+        otcontrol.setTurboShift(*temp, ch);
         retain = false;
         break;
     }
