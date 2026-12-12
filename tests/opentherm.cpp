@@ -145,6 +145,18 @@ static void rejectedStatusSend() {
 
 static void installedController() {
     using namespace OTProtocol;
+    // Boot and bypass never enable the room supply, even with a saved room port.
+    constexpr PortConfig startup{};
+    static_assert(startup.bypass && !startup.roomPower());
+    static_assert(!portConfig(0, false, false, true).roomPower());
+    static_assert(!portConfig(1, false, false, false).roomPower());
+    static_assert(portConfig(1, false, false, true).roomPower());
+    static_assert(portConfig(2, true, false, false).roomPower());
+    static_assert(!portConfig(2, true, true, true).roomPower());
+    static_assert(portConfig(3, true, false, false).roomPower());
+    static_assert(!portConfig(3, true, true, true).roomPower());
+    static_assert(!portConfig(4, false, false, true).roomPower());
+
     // 2.59 master with and without a room unit. A modern bypass field takes precedence.
     assert(portConfig(1, false, false, false).mode == OTMODE_MASTER);
     assert(portConfig(1, false, false, true).mode == OTMODE_MASTER_SLAVE);

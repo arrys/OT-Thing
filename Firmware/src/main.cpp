@@ -33,7 +33,11 @@ void setup() {
     statusLed.begin();
     pinMode(GPIO_CONFIG_BUTTON, INPUT);
     pinMode(GPIO_BOOT_BUTTON, INPUT_PULLUP);
-    pinMode(GPIO_BYPASS_RELAY, INPUT_PULLUP);
+    // Keep the room supply off and the relay in bypass until configuration loads.
+    pinMode(GPIO_STEPUP_ENABLE, OUTPUT);
+    digitalWrite(GPIO_STEPUP_ENABLE, LOW);
+    pinMode(GPIO_BYPASS_RELAY, OUTPUT);
+    digitalWrite(GPIO_BYPASS_RELAY, LOW);
 
     Serial.begin();
     Serial.setTxTimeoutMs(100);

@@ -113,7 +113,8 @@ private:
         bool isConnected() const;
         void writeJson(JsonObject &obj) const;
     } master, slave;
-    bool bypass {false};
+    bool portsReady {false};
+    bool bypass {true};
     uint16_t statusReqOvl {0}; // will be or'ed to status request as this is needed by some boilers
     bool init {false};
     bool noDhwSet;

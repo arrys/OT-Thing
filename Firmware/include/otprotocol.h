@@ -15,8 +15,12 @@ enum OTMode : int8_t {
 };
 
 struct PortConfig {
-    OTMode mode;
-    bool bypass;
+    OTMode mode = OTMODE_MASTER_SLAVE;
+    bool bypass = true;
+
+    constexpr bool roomPower() const {
+        return !bypass && (mode == OTMODE_MASTER_SLAVE || mode == OTMODE_REPEATER);
+    }
 };
 
 // 2.59 used mode 0 for bypass and a separate room port flag. Retired

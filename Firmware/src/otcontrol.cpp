@@ -152,16 +152,15 @@ OTControl::OTControl():
 void OTControl::begin() {
     pinMode(GPIO_OTRED_LED, OUTPUT);
     pinMode(GPIO_OTGREEN_LED, OUTPUT);
-    pinMode(GPIO_STEPUP_ENABLE, OUTPUT); // +24V enable for room unit (OT slave)
-    pinMode(GPIO_BYPASS_RELAY, OUTPUT); // relay
 
     setLedOTGreen(false);
     setLedOTRed(false);
 
-    master.hal.begin(handleIrqMaster, otCbMaster);
-    slave.hal.begin(handleIrqSlave, otCbSlave);
-
-    setOTMode(OTMODE_MASTER_SLAVE);
+    // setConfig applies the saved mode once both drivers have initialized.
+    portsReady = master.hal.begin(handleIrqMaster, otCbMaster)
+              && slave.hal.begin(handleIrqSlave, otCbSlave);
+    if (!portsReady)
+        Serial.println(F("OpenTherm initialization failed, staying in bypass"));
 }
 
 void OTControl::masterPinIrq() {
@@ -185,12 +184,12 @@ void OTControl::setOTMode(const OTMode mode) {
     otMode = mode;
     schedule = {};
 
-    // set bypass relay
+    const OTProtocol::PortConfig ports{mode, bypass};
+    if (!ports.roomPower())
+        digitalWrite(GPIO_STEPUP_ENABLE, LOW);
     digitalWrite(GPIO_BYPASS_RELAY, !bypass);
-
-    // set +24V stepup up
-    bool slaveEn = (mode == OTMODE_MASTER_SLAVE) || (mode == OTMODE_REPEATER);
-    digitalWrite(GPIO_STEPUP_ENABLE, slaveEn && !bypass);
+    if (ports.roomPower())
+        digitalWrite(GPIO_STEPUP_ENABLE, HIGH);
 
     for (auto *valobj: slaveValues) {
         const bool sup = std::find(suppressedMessages.begin(), suppressedMessages.end(), valobj->getId()) != suppressedMessages.end();
@@ -207,9 +206,12 @@ void OTControl::setOTMode(const OTMode mode) {
 
     master.hal.setAlwaysReceive(mode == OTMODE_REPEATER);
 
-    SemMaster sem(100);
-    delay(200); // give some time for master to switch to new mode
-    master.hal.requestLowPower();
+    if (!bypass) {
+        SemMaster sem(100);
+        delay(200); // allow the master to switch modes
+        if (sem)
+            master.hal.requestLowPower();
+    }
 }
 
 bool OTControl::getOverrideEnabled() const {
@@ -217,7 +219,7 @@ bool OTControl::getOverrideEnabled() const {
 }
 
 void OTControl::setBypass(const bool bypass) {
-    if (this->bypass != bypass) {
+    if (init && this->bypass != bypass) {
         this->bypass = bypass;
         setOTMode(otMode);
     }
@@ -517,6 +519,8 @@ unsigned long OTControl::buildBrandResponse(const OpenThermMessageID id, const S
 }
 
 void OTControl::OnRxSlave(const unsigned long msg, const OpenThermResponseStatus status) {
+    if (bypass || !hasSlave())
+        return;
     if (status != OpenThermResponseStatus::SUCCESS || !OpenTherm::isValidRequest(msg)) {
         slave.invalidCount++;
         return;
@@ -966,6 +970,11 @@ void OTControl::setCoolingCtrl(const int ctrl) {
 }
 
 void OTControl::setConfig(JsonObject &config) {
+    // An uninitialized interface never becomes ready. Leave the portal
+    // accessible for diagnostics instead of blocking startup here.
+    if (!portsReady || config.isNull())
+        return;
+
     while (!master.hal.isReady()) {
         master.hal.process();
         yield();
@@ -1102,6 +1111,8 @@ void OTControl::forceFlowCalc(const uint8_t channel) {
 }
 
 bool OTControl::slaveRequest(SlaveRequestStruct &srs) {
+    if (bypass || !init)
+        return false;
     SemMaster sem(2000);
     if (!sem)
         return false;
