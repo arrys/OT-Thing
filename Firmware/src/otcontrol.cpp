@@ -185,10 +185,10 @@ void OTControl::setOTMode(const OTMode mode) {
     otMode = mode;
     schedule = {};
 
-    const OTProtocol::PortConfig ports{mode, bypass};
+    const OTProtocol::PortConfig ports{mode, bypass.enabled()};
     if (!ports.roomPower())
         digitalWrite(GPIO_STEPUP_ENABLE, LOW);
-    digitalWrite(GPIO_BYPASS_RELAY, !bypass);
+    digitalWrite(GPIO_BYPASS_RELAY, !ports.bypass);
     if (ports.roomPower())
         digitalWrite(GPIO_STEPUP_ENABLE, HIGH);
 
@@ -207,7 +207,7 @@ void OTControl::setOTMode(const OTMode mode) {
 
     master.hal.setAlwaysReceive(mode == OTMODE_REPEATER);
 
-    if (!bypass) {
+    if (!ports.bypass) {
         SemMaster sem(100);
         delay(200); // allow the master to switch modes
         if (sem)
@@ -219,11 +219,10 @@ bool OTControl::getOverrideEnabled() const {
     return (otMode == OTMODE_MASTER_SLAVE) || (otMode == OTMODE_REPEATER);
 }
 
-void OTControl::setBypass(const bool bypass) {
-    if (init && this->bypass != bypass) {
-        this->bypass = bypass;
+void OTControl::setBypass(const bool enabled) {
+    const std::lock_guard lock(portMutex);
+    if (init && bypass.command(enabled))
         setOTMode(otMode);
-    }
 }
 
 void OTControl::setSummerMode(const bool summerMode) {
@@ -261,7 +260,7 @@ void OTControl::hwYield() {
 }
 
 void OTControl::loop() {
-    if (bypass)
+    if (bypass.enabled())
         return;
 
     hwYield();
@@ -488,7 +487,7 @@ void OTControl::OnRxMaster(const unsigned long msg, const OpenThermResponseStatu
     const auto mt = OpenTherm::getMessageType(msg);
     const auto requestType = exchange.type();
     uint32_t reply = msg;
-    if (exchange.relay() && otMode == OTMODE_REPEATER && !bypass) {
+    if (exchange.relay() && otMode == OTMODE_REPEATER && !bypass.enabled()) {
         // Preserve negative replies. Never turn a failed conversation into an ACK.
         double t;
         if (id == Toutside && mt == READ_ACK && !outsideTemp.isOtSource() && outsideTemp.get(t))
@@ -520,7 +519,7 @@ unsigned long OTControl::buildBrandResponse(const OpenThermMessageID id, const S
 }
 
 void OTControl::OnRxSlave(const unsigned long msg, const OpenThermResponseStatus status) {
-    if (bypass || !hasSlave())
+    if (bypass.enabled() || !hasSlave())
         return;
     if (status != OpenThermResponseStatus::SUCCESS || !OpenTherm::isValidRequest(msg)) {
         slave.invalidCount++;
@@ -707,7 +706,7 @@ void OTControl::getJson(JsonObject &obj) {
     for (auto *valobj: slaveValues)
         valobj->getJson(jSlave);
 
-    const bool slaveConnected = !bypass && masterConnected();
+    const bool slaveConnected = !bypass.enabled() && masterConnected();
     jSlave[F("connected")] = slaveConnected;
 
     if (OTValue::status->isSet())
@@ -789,7 +788,7 @@ void OTControl::getJson(JsonObject &obj) {
         ventCtrl.getJson(jVent);
     }
 
-    obj[FPSTR(STR_STATKEY_BYPASS)] = bypass;
+    obj[FPSTR(STR_STATKEY_BYPASS)] = bypass.enabled();
     obj[FPSTR(STR_STATKEY_SUMMERMODE)] = boilerCtrl.summerMode;
 
     if (!extraValues.empty()) {
@@ -937,7 +936,7 @@ bool OTControl::setCoolingMode(const bool on) {
 }
 
 bool OTControl::repollCapabilities(JsonObject response) {
-    if (bypass || !isMaster())
+    if (bypass.enabled() || !isMaster())
         return false;
 
     OTValue *capabilities = nullptr;
@@ -1000,15 +999,18 @@ void OTControl::setConfig(JsonObject &config) {
     for (JsonVariant id : suppressedIds)
         suppressed.push_back(static_cast<OpenThermMessageID>(id.as<int>()));
 
-    const bool modeChanged = mode != otMode;
-    if (!init || modeChanged || bp != bypass || suppressed != suppressedMessages) {
-        suppressedMessages.swap(suppressed);
-        bypass = bp;
-        setOTMode(mode);
-        discFlag = false;
-        if (modeChanged) {
-            master.resetCounters();
-            slave.resetCounters();
+    {
+        const std::lock_guard lock(portMutex);
+        const bool modeChanged = mode != otMode;
+        const bool bypassChanged = bypass.configure(bp);
+        if (!init || modeChanged || bypassChanged || suppressed != suppressedMessages) {
+            suppressedMessages.swap(suppressed);
+            setOTMode(mode);
+            discFlag = false;
+            if (modeChanged) {
+                master.resetCounters();
+                slave.resetCounters();
+            }
         }
     }
     devconfig.masterOvrdEnabled = (otMode == OTMODE_MASTER_SLAVE);
@@ -1114,7 +1116,7 @@ void OTControl::forceFlowCalc(const uint8_t channel) {
 }
 
 bool OTControl::slaveRequest(SlaveRequestStruct &srs) {
-    if (bypass || !init)
+    if (bypass.enabled() || !init)
         return false;
     SemMaster sem(2000);
     if (!sem)

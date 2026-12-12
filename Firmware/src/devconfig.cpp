@@ -240,10 +240,8 @@ bool DevConfig::setBackupCoolingOff(const bool off) {
 }
 
 void DevConfig::loop() {
-    if (writeBufFlag) {
-        writeBufFlag = false;
+    if (writeBufFlag.exchange(false))
         update();
-    }
 }
 
 String DevConfig::getHostname() const {

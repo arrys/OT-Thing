@@ -1,6 +1,7 @@
 #pragma once
 
 #include <OpenThermFrame.h>
+#include <atomic>
 #include <string_view>
 
 namespace OTProtocol {
@@ -12,6 +13,24 @@ enum OTMode : int8_t {
     OTMODE_MASTER = 1,
     OTMODE_REPEATER = 2,
     OTMODE_MASTER_SLAVE = 3
+};
+
+// Keep a live On until a live Off, even if an earlier upload finishes
+// later. A saved bypass (including a failed migration) can always turn it on.
+// OTControl serializes writers with the corresponding relay changes.
+class Bypass {
+    bool requested = false;
+    std::atomic<bool> active{true};
+public:
+    bool enabled() const { return active.load(); }
+    bool command(bool on) {
+        requested = on;
+        return configure(false);
+    }
+    bool configure(bool saved) {
+        const bool next = saved || requested;
+        return active.exchange(next) != next;
+    }
 };
 
 struct PortConfig {

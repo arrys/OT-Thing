@@ -3,6 +3,7 @@
 #include <OpenTherm.h>
 #include "otprotocol.h"
 #include <map>
+#include <mutex>
 #include "ArduinoJson.h"
 #include "util.h"
 #include "masterrequests.h"
@@ -115,9 +116,10 @@ private:
         void writeJson(JsonObject &obj) const;
     } master, slave;
     bool portsReady {false};
-    bool bypass {true};
+    std::mutex portMutex;
+    OTProtocol::Bypass bypass;
     uint16_t statusReqOvl {0}; // will be or'ed to status request as this is needed by some boilers
-    bool init {false};
+    std::atomic<bool> init {false};
     bool noDhwSet;
     std::vector<OpenThermMessageID> suppressedMessages;
 public:
@@ -154,8 +156,8 @@ public:
     void setMaxMod(const int mm);
     void setRoomMode(const HADiscovery::ClimateMode mode, const uint8_t channel);
     void setFlowMin(const double flowMin, const uint8_t channel);
-    void setBypass(const bool bypass);
-    bool activeBypass() const { return init && bypass; }
+    void setBypass(bool enabled);
+    bool activeBypass() const { return init && bypass.enabled(); }
     void setSummerMode(const bool summerMode);
     void setDhwBlocking(const bool dhwBlocking);
     bool getFlame() const;

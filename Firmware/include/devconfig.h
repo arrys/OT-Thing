@@ -3,13 +3,14 @@
 
 #include <Arduino.h>
 #include <string_view>
+#include <atomic>
 #include <ArduinoJson.h>
 #include <LittleFS.h>
 
 extern class DevConfig {
 private:
     bool update();
-    bool writeBufFlag;
+    std::atomic<bool> writeBufFlag;
     String hostname;
     bool authConfigured;
     String authSalt;

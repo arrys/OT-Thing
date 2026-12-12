@@ -156,6 +156,28 @@ static void rejectedStatusSend() {
     assert(tries == 2);
 }
 
+static void bypassDuringSave() {
+    using namespace OTProtocol;
+    Bypass bypass;
+    assert(bypass.enabled());
+    assert(bypass.configure(false)); // normal active Master startup
+    const PortConfig queued{OTMODE_MASTER_SLAVE, false};
+    assert(bypass.command(true)); // live On after the upload, before apply
+    assert(!bypass.configure(queued.bypass));
+    const PortConfig applied{queued.mode, bypass.enabled()};
+    assert(applied.bypass && !applied.roomPower());
+    assert(!bypass.configure(false)); // repeated save cannot drop live On
+    assert(bypass.command(false) && !bypass.enabled());
+    assert(bypass.configure(true)); // a bypass backup must still win
+    assert(!bypass.command(true)); // On while already in bypass also counts
+    assert(!bypass.configure(false) && bypass.enabled());
+    assert(bypass.command(false));
+    assert(bypass.configure(portConfig(4, false, false, true).bypass));
+    assert(bypass.enabled());
+    Bypass reboot;
+    assert(reboot.configure(false) && !reboot.enabled());
+}
+
 static void installedController() {
     using namespace OTProtocol;
     // Boot and bypass never enable the room supply, even with a saved room port.
@@ -281,6 +303,7 @@ int main() {
     silentOptionalProbe();
     rejectedStatusSend();
     portTiming();
+    bypassDuringSave();
     installedController();
     frames();
     conversations();
