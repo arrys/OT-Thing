@@ -44,6 +44,15 @@ struct ApplianceProfile {
     constexpr bool hasCooling(bool reported) const { return reported || forceCooling; }
 };
 
+// A full LittleFS partition must not undo Off at the next boot. Either
+// store can veto cooling, so both must be clear before enabling it.
+template<class Store>
+bool saveCoolingOff(Store &store, bool off) {
+    if (off)
+        return store.setBlwCoolingOff(true) || store.setBackupCoolingOff(true);
+    return store.setBlwCoolingOff(false) && store.setBackupCoolingOff(false);
+}
+
 // The BLW profile owns its cooling request. Keep the Default profile's
 // configured value separate so switching back restores that setting.
 struct CoolingMode {
@@ -53,19 +62,19 @@ struct CoolingMode {
     template<class Store>
     void configure(ApplianceProfile selected, bool defaultOn, Store &store) {
         if (!selected.forceCooling) {
-            store.setBlwCoolingOff(false);
+            saveCoolingOff(store, false);
             enabled = defaultOn;
         } else if (!profile.forceCooling) {
             // First selection or boot. A repeated config save must leave
             // the live switch alone, even if persistence previously failed.
-            enabled = !store.blwCoolingOff();
+            enabled = !store.blwCoolingOff() && !store.backupCoolingOff();
         }
         profile = selected;
     }
 
     template<class Store>
     bool set(bool on, Store &store) {
-        if (profile.forceCooling && !store.setBlwCoolingOff(!on)) {
+        if (profile.forceCooling && !saveCoolingOff(store, !on)) {
             if (!on)
                 enabled = false;
             return false;

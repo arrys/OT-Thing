@@ -929,6 +929,8 @@ void OTControl::setDhwCtrlMode(const HADiscovery::ClimateMode mode) {
 bool OTControl::setCoolingMode(const bool on) {
     const bool wasOn = boilerCtrl.cooling.enabled;
     const bool saved = boilerCtrl.cooling.set(on, devconfig);
+    if (!saved)
+        portal.textAll(F("Could not save cooling mode. Check device storage before restarting."));
     if (wasOn != boilerCtrl.cooling.enabled)
         setCoolingCtrlSetpoint.force();
     return saved;

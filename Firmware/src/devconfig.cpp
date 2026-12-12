@@ -1,6 +1,7 @@
 #include <WiFi.h>
 #include <ESPmDNS.h>
 #include <esp_system.h>
+#include <nvs.h>
 #include <SHA2Builder.h>
 #include "devconfig.h"
 #include "mqtt.h"
@@ -190,7 +191,7 @@ void DevConfig::write(String &str) {
 
 void DevConfig::remove() {
     LittleFS.remove(FPSTR(CFG_FILENAME));
-    setBlwCoolingOff(false);
+    OTProtocol::saveCoolingOff(*this, false);
 }
 
 bool DevConfig::blwCoolingOff() const {
@@ -207,6 +208,34 @@ bool DevConfig::setBlwCoolingOff(const bool off) {
         return false;
     marker.close();
     return blwCoolingOff();
+}
+
+// Use the separate NVS partition only when the normal marker cannot be
+// created. Treat an unreadable backup as Off until storage recovers.
+static constexpr char COOLING_NAMESPACE[] = "otthing";
+static constexpr char COOLING_KEY[] = "blwOff";
+
+bool DevConfig::backupCoolingOff() const {
+    nvs_handle_t handle;
+    const auto opened = nvs_open(COOLING_NAMESPACE, NVS_READONLY, &handle);
+    if (opened != ESP_OK)
+        return opened != ESP_ERR_NVS_NOT_FOUND;
+    uint8_t off = 1;
+    const auto result = nvs_get_u8(handle, COOLING_KEY, &off);
+    nvs_close(handle);
+    return result != ESP_ERR_NVS_NOT_FOUND && (result != ESP_OK || off != 0);
+}
+
+bool DevConfig::setBackupCoolingOff(const bool off) {
+    if (!off && !backupCoolingOff())
+        return true;
+    nvs_handle_t handle;
+    if (nvs_open(COOLING_NAMESPACE, NVS_READWRITE, &handle) != ESP_OK)
+        return false;
+    const auto result = off ? nvs_set_u8(handle, COOLING_KEY, 1) : nvs_erase_key(handle, COOLING_KEY);
+    const bool saved = result == ESP_OK && nvs_commit(handle) == ESP_OK;
+    nvs_close(handle);
+    return saved && backupCoolingOff() == off;
 }
 
 void DevConfig::loop() {

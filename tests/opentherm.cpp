@@ -177,9 +177,18 @@ static void installedController() {
     struct Store {
         bool off = false;
         bool writable = true;
+        bool backup = false;
+        bool backupWritable = true;
+        bool backupCoolingOff() const { return backup; }
+        bool setBackupCoolingOff(bool value) {
+            if (!backupWritable)
+                return false;
+            backup = value;
+            return true;
+        }
         bool blwCoolingOff() const { return off; }
         bool setBlwCoolingOff(bool value) {
-            if (!writable)
+            if (value != off && !writable)
                 return false;
             off = value;
             return true;
@@ -211,6 +220,19 @@ static void installedController() {
     rebooted.configure(blw, false, store);
     assert(rebooted.enabled); // selecting BLW again starts a new request
     store.writable = false;
+    assert(rebooted.set(false, store) && !rebooted.enabled && store.backup);
+    CoolingMode restored;
+    restored.configure(blw, true, store);
+    assert(!restored.enabled && restored.demand(78) == 0);
+    store.backupWritable = false;
+    assert(!restored.set(true, store) && !restored.enabled);
+    store.backupWritable = true;
+    assert(restored.set(true, store) && !store.backup && restored.enabled);
+    assert(restored.set(false, store) && store.backup);
+    restored.configure(ApplianceProfile(), false, store);
+    restored.configure(blw, false, store);
+    assert(restored.enabled && !store.backup);
+    store.backupWritable = false;
     assert(!rebooted.set(false, store) && !rebooted.enabled);
     rebooted.configure(blw, true, store);
     assert(!rebooted.enabled); // a failed write must still stop the current request

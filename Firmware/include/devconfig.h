@@ -21,6 +21,8 @@ public:
     void remove();
     bool blwCoolingOff() const;
     bool setBlwCoolingOff(bool off);
+    bool backupCoolingOff() const;
+    bool setBackupCoolingOff(bool off);
     void loop();
     bool isAuthConfigured() const;
     bool verifyUiCredentials(const String &password) const;
