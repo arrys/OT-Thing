@@ -10,9 +10,14 @@ inline PortConfig readPortConfig(JsonObjectConst config) {
     const auto mode = config["otMode"];
     const auto bypass = config["bypass"];
     const auto slave = config["enableSlave"];
-    if (!mode.is<int>())
+    // JSON.parse also treats 1, 1.0 and 1e0 as the same number. Compare
+    // before converting so fractional and out-of-range roles fail closed.
+    if (!mode.is<double>())
         return {};
-    const int role = mode.as<int>();
+    const double value = mode.as<double>();
+    if (value != 1 && value != 2 && value != 3)
+        return {};
+    const int role = static_cast<int>(value);
     if (bypass.isUnbound()) {
         if (role != OTMODE_MASTER && role != OTMODE_REPEATER)
             return {};
