@@ -12,6 +12,7 @@
 #include "devconfig.h"
 #include "html.h"
 #include "otcontrol.h"
+#include "otconfig.h"
 #include "otvalues.h"
 #include "netw.h"
 
@@ -181,6 +182,14 @@ void Portal::begin(bool configMode) {
                     return;
                 }
 
+                // A stale browser must not switch off a newer HA bypass
+                // command between status polls. The switch uses /set first.
+                if (request->hasParam("checkBypass") && otcontrol.activeBypass()
+                        && !OTProtocol::readPortConfig(doc.as<JsonObjectConst>()).bypass) {
+                    confBuf.clear();
+                    request->send(409);
+                    return;
+                }
                 devconfig.write(confBuf);
                 confBuf.clear();
                 request->send(200);

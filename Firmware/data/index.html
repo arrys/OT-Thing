@@ -4650,7 +4650,7 @@
             ]
         };
         const HISTORY_MAX = 120;
-        let config = defaultConfig,
+        let config = structuredClone(defaultConfig),
         statuscache = {},
         roomsetpoint = [21, 21], // used for drawing curve
         pinnedHeroFields = new Set(),
@@ -7096,13 +7096,19 @@
 
         // save button
         function saveConfig() {
+            if (_('input[field="bypass"]')?.disabled) {
+                showToast("Wait for the bypass change to finish.", "warning");
+                return;
+            }
             let xhr = new XMLHttpRequest();
             xhr.onload = (ev) => {
                 if (isUnauthorizedStatus(xhr))
                     return;
 
                 if (xhr.status < 200 || xhr.status >= 300) {
-                    showToast("Error saving configuration:\nHTTP " + xhr.status, "error");
+                    showToast(xhr.status === 409
+                        ? "Bypass changed. Check its current state before saving again."
+                        : "Error saving configuration:\nHTTP " + xhr.status, "error");
                     addRecentEvent("Configuration save failed");
                     return;
                 }
@@ -7120,7 +7126,7 @@
                 addRecentEvent("Configuration save timeout");
             };
             xhr.timeout = UI_TIMINGS.statusXhrTimeoutMs;
-            xhr.open("POST", "config");
+            xhr.open("POST", "config?checkBypass=1");
             xhr.setRequestHeader("Content-Type", "application/json");
             xhr.send(JSON.stringify(config));
         };
@@ -9211,8 +9217,12 @@
                     return;
 
                 const control = _('input[type="checkbox"][field="bypass"]', root);
-                if (control)
-                    control.checked = bypass;
+                if (!control || control.disabled)
+                    return;
+                // The checkbox is a live command. A later save must use the
+                // same value, including changes made through Home Assistant.
+                control.checked = bypass;
+                config.bypass = bypass;
             }
 
             function updateUi(root=document) {
@@ -9304,18 +9314,26 @@
 
                     let path = ele.getAttribute('field');
                     ele.addEventListener("input", (ev) => {
-                        setConfigVal(path, ev.target.checked);
-                        if (path === "bypass") {
-                            fetch(`/set?bypass=${ev.target.checked ? "ON" : "OFF"}`)
-                                .then((resp) => {
-                                    if (!resp.ok)
-                                        throw new Error("HTTP " + resp.status);
-                                })
-                                .catch((err) => {
-                                    showToast("Error setting bypass:\n" + err.message, "error");
-                                    addRecentEvent("Bypass update failed");
-                                });
+                        if (path !== "bypass") {
+                            setConfigVal(path, ev.target.checked);
+                            return;
                         }
+                        const control = ev.target;
+                        const requested = control.checked;
+                        control.disabled = true;
+                        fetch("/set?bypass=" + (requested ? "ON" : "OFF"))
+                            .then(resp => {
+                                if (!resp.ok)
+                                    throw new Error("HTTP " + resp.status);
+                                config.bypass = requested;
+                                statuscache.bypass = requested;
+                            })
+                            .catch(err => {
+                                control.checked = config.bypass;
+                                showToast("Error setting bypass:\n" + err.message, "error");
+                                addRecentEvent("Bypass update failed");
+                            })
+                            .finally(() => { control.disabled = false; });
                     });
                 });
 
