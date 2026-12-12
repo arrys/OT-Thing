@@ -116,7 +116,7 @@ ID	Msg	Name
 
 class OTValue {
 private:
-    unsigned long lastTransfer;
+    unsigned long lastTransfer {0};
     const int interval;
     virtual void getValue(JsonVariant var) const = 0;
 protected:
@@ -366,9 +366,6 @@ public:
     bool hasDHW() const;
     bool hasCh(const uint8_t ch) const;
     bool hasCooling() const;
-    // Raw decoded slave-config word. Note getValue(JsonVariant) in this class
-    // hides OTValue's getValue() getter, so the raw word needs its own name.
-    uint16_t rawValue() const { return value; }
 private:
     unsigned long lastReport {0};
     bool reportReceived {false};

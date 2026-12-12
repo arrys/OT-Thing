@@ -141,7 +141,7 @@ public:
     //
     // The re-read happens asynchronously in the main loop, so callers should
     // re-read /status rather than expect a fresh value in the same call.
-    void repollCapabilities();
+    bool repollCapabilities(JsonObject response);
     // Profiles override effective capabilities without changing appliance reports.
     bool isCoolingForced() const;
     bool sendDiscovery();

@@ -367,16 +367,8 @@ void Portal::begin(bool configMode) {
         AsyncJsonResponse *response = new AsyncJsonResponse();
         JsonObject jobj = response->getRoot().to<JsonObject>();
 
-        // Values as currently cached, so the caller can tell what changed.
-        JsonObject jSlave = jobj[F("before")].to<JsonObject>();
-        jSlave[F("memberId")] = (int) (OTValue::slaveConfig->rawValue() & 0xFF);
-        jSlave[F("value")] = String(OTValue::slaveConfig->rawValue(), HEX);
-
-        otcontrol.repollCapabilities();
-
-        // The re-read is queued, not synchronous: OTValue::process() picks it up
-        // on a later pass of the main loop. Callers should re-read /status.
-        jobj[F("scheduled")] = true;
+        const bool scheduled = otcontrol.repollCapabilities(jobj);
+        jobj[F("scheduled")] = scheduled;
         response->setLength();
         request->send(response);
     });

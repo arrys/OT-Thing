@@ -88,7 +88,7 @@ state = {
         "hostname": "otthing-mock",
         "haPrefix": "homeassistant",
         "slaveApp": 0,
-        "otMode": 4,
+        "otMode": 3,
         "enableSlave": False,
         "otDelay": 100,
         "otResponseTimeout": 1000,
@@ -607,13 +607,35 @@ def build_profile_status() -> dict:
         "profile": profile,
         "coolingForced": forced,
         "coolingSupported": supported,
-        "coolingReported": report if slave.get("connected") is True else None,
+        "coolingReported": report if slave.get("connected") and not status.get("bypass") else None,
     }
     if supported:
         status.setdefault("cooling", {"ctrlMode": False, "setpoint": 0, "action": "off"})
     else:
         status.pop("cooling", None)
     return status
+
+
+@app.get("/repollcaps")
+def repoll_capabilities(request: Request) -> JSONResponse:
+    denied = require_auth(request)
+    if denied:
+        return denied
+
+    config = state["config"]
+    status = state["status"]
+    app_id = config.get("slaveApp", 0)
+    message_id = {0: 3, 1: 74}.get(app_id)
+    if (status.get("bypass") or config.get("otMode", 3) not in (1, 3)
+            or message_id is None or message_id in config.get("suppressedMessages", [])):
+        return JSONResponse({"scheduled": False})
+
+    key = "slave_config_member" if app_id == 0 else "vent_slave_config_member"
+    cached = status.get("slave", {}).get(key)
+    result = {"scheduled": True}
+    if cached:
+        result["before"] = {"memberId": cached.get("memberId"), "value": cached.get("value")}
+    return JSONResponse(result)
 
 
 @app.get("/status")

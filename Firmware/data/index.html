@@ -4504,7 +4504,7 @@
             hostname: "otthing",
             haPrefix: "homeassistant",
             slaveApp: 0, // 0 = heat/cool, 1 = ventilation, 2 = solar storage
-            otMode: 4, // Test
+            otMode: 3, // Master + slave, matching the firmware default
             bypass: false,
             otDelay: 100,
             otResponseTimeout: 1000,
@@ -6088,6 +6088,15 @@
 
             __(".app-heat").forEach((ele) => ele.hidden = (slaveApp != 0));
             __(".app-vent").forEach((ele) => ele.hidden = (slaveApp != 1));
+            const capabilities = statuscache?.slave?.slave_config_member;
+            const coolingSupported = statuscache?.appliance?.coolingSupported
+                ?? (capabilities?.cooling_config === true);
+            __(".cool").forEach(ele => {
+                ele.hidden = slaveApp !== 0 || !coolingSupported;
+            });
+            __(".DHW").forEach(ele => {
+                ele.hidden = slaveApp !== 0 || capabilities?.dhw_present === false;
+            });
             const ch2Available = statuscache?.slave?.slave_config_member?.ch2_present === true;
             __(".CH2").forEach((ele) => {
                 ele.hidden = !ch2Available || slaveApp !== 0;
@@ -7534,6 +7543,8 @@
                     return resp.json();
                 })
                 .then((data) => {
+                    if (data.scheduled !== true)
+                        throw new Error("Requires master mode, bypass off and capability polling enabled.");
                     // The re-read is queued and happens on a later pass of the
                     // device main loop, so the fresh value only shows up on the
                     // next status poll. Say so instead of implying it is done.
@@ -9515,21 +9526,7 @@
                     addRecentEvent(flameNow ? "Flame ON" : "Flame OFF");
                 consumeStatusCache._prevFlame = flameNow;
 
-                const dhwPresent = statuscache?.slave?.slave_config_member?.dhw_present;
-                if (dhwPresent === false) {
-                    __(".DHW").forEach((ele) => {
-                        ele.hidden = true;
-                    });
-                }
-
                 applyAppVisibility();
-
-                // Use effective support so an appliance profile can expose cooling controls.
-                const coolingSupported = statuscache.appliance?.coolingSupported
-                    ?? (statuscache.slave?.slave_config_member?.cooling_config === true);
-                __(".cool").forEach(ele => {
-                    ele.hidden = !coolingSupported;
-                });
 
                 _("#roomunit").hidden = (statuscache.roomunit == null);
 

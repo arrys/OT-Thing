@@ -560,6 +560,7 @@ uint16_t OTValue::getValue() {
 
 void OTValue::init(const bool enabled) {
     this->enabled = enabled;
+    lastTransfer = 0;
     numSet = 0;
     setFlag = false;
 }
@@ -574,7 +575,6 @@ void OTValue::unset() {
 
 void OTValue::requestRefresh() {
     init(true);
-    lastTransfer = 0;
     discFlag = false;
 }
 
@@ -917,8 +917,11 @@ void OTValueSlaveConfigMember::setValue(const OpenThermMessageType ty, const uin
         discFlag = false;
 
     OTValue::setValue(ty, val);
-    if (changed)
+    if (changed) {
         OTValue::status->refreshDisc();
+        OTValue::getMasterValue(Status)->refreshDisc();
+        OTValue::getroomUnitValue(Status)->refreshDisc();
+    }
 }
 
 bool OTValueSlaveConfigMember::hasFreshReport() const {

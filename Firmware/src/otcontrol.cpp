@@ -143,7 +143,7 @@ void OTControl::OTInterface::sendResponse(const char source, const unsigned long
 }
 
 bool OTControl::OTInterface::isConnected() const {
-    return millis() - lastRx < 5000; // consider connected if received a message within the last 5 seconds
+    return rxCount != 0 && millis() - lastRx < 5000;
 }
 
 void OTControl::OTInterface::writeJson(JsonObject &obj) const {
@@ -590,12 +590,7 @@ void OTControl::OnRxMaster(const unsigned long msg, const OpenThermResponseStatu
         c = (newMsg == msg) ? 'B' : 'A';
     master.onReceive(c, newMsg);
 
-    // Mirror OnRxSlave(): a frame that failed the parity/format check carries
-    // arbitrary bits in its data field, so it must not be latched into the
-    // OTValue caches or the temperature sensors. Slave config is polled only
-    // once (interval 0) and sendDiscovery() runs inside that single setValue(),
-    // so one bad frame would pin the DHW/cooling/CH2 capability at "absent"
-    // until a reboot or OT mode change.
+    // Keep malformed frames out of the OTValue caches and temperature sensors.
     if (status == OpenThermResponseStatus::INVALID) {
         master.invalidCount++;
         return;
@@ -899,19 +894,7 @@ void OTControl::getJson(JsonObject &obj) {
     for (auto *valobj: slaveValues)
         valobj->getJson(jSlave);
 
-    static bool slaveConnected = false;
-    switch (master.hal.getLastResponseStatus()) {
-    case OpenThermResponseStatus::SUCCESS:
-    case OpenThermResponseStatus::INVALID:
-        slaveConnected = true;
-        break;
-    case OpenThermResponseStatus::TIMEOUT:
-        slaveConnected = false;
-        break;
-    default:
-        break;
-    }
-
+    const bool slaveConnected = !bypass && masterConnected();
     jSlave[F("connected")] = slaveConnected;
 
     if (OTValue::status->isSet())
@@ -969,7 +952,7 @@ void OTControl::getJson(JsonObject &obj) {
     appliance[F("coolingSupported")] = OTValue::slaveConfig->hasCooling();
     // A capability report describes the appliance's current advertised support,
     // independently of the selected profile and actual compressor activity.
-    if (!bypass && masterConnected() && OTValue::slaveConfig->hasFreshReport())
+    if (slaveConnected && OTValue::slaveConfig->hasFreshReport())
         appliance[F("coolingReported")] = OTValue::slaveConfig->reportsCooling();
     else
         appliance[F("coolingReported")] = nullptr;
@@ -1136,16 +1119,33 @@ bool OTControl::isCoolingForced() const {
     return boilerConfig.profile == decltype(boilerConfig)::PROFILE_BLW_MONO_AWHP_11_TR;
 }
 
-void OTControl::repollCapabilities() {
+bool OTControl::repollCapabilities(JsonObject response) {
+    if (bypass || !isMaster())
+        return false;
+
+    OTValue *capabilities = nullptr;
     if (slaveApp == SLAVEAPP_HEATCOOL)
-        OTValue::slaveConfig->requestRefresh();
-    else if (slaveApp == SLAVEAPP_VENT && OTValue::ventSlaveConfig != nullptr)
-        OTValue::ventSlaveConfig->requestRefresh();
+        capabilities = OTValue::slaveConfig;
+    else if (slaveApp == SLAVEAPP_VENT)
+        capabilities = OTValue::ventSlaveConfig;
+
+    if (!capabilities || std::find(suppressedMessages.begin(), suppressedMessages.end(),
+                                   capabilities->getId()) != suppressedMessages.end())
+        return false;
+
+    if (capabilities->isSet()) {
+        JsonObject before = response[F("before")].to<JsonObject>();
+        const uint16_t word = capabilities->getValue();
+        before[F("memberId")] = word & 0xFF;
+        before[F("value")] = String(word, HEX);
+    }
+    capabilities->requestRefresh();
 
     // Capability answers gate which entities exist, so discovery has to run
     // again once the new values land.
     discFlag = false;
     portal.textAll(F("OT capability re-poll requested"));
+    return true;
 }
 
 void OTControl::setTurboShift(const double shift, const uint8_t channel) {
@@ -1181,19 +1181,17 @@ void OTControl::setConfig(JsonObject &config) {
         mode = (OTMode) (int) config[F("otMode")];
     bool bp = config[F("bypass")] | false;
 
-    if (config[F("suppressedMessages")].is<JsonArray>()) {
-        suppressedMessages.clear();
-        JsonArray arr = config[F("suppressedMessages")].as<JsonArray>();
-        for (JsonVariant v: arr) {
-            suppressedMessages.push_back((OpenThermMessageID) (int) v);
-        }
-    }
+    std::vector<OpenThermMessageID> suppressed;
+    for (JsonVariant id : config[F("suppressedMessages")].as<JsonArray>())
+        suppressed.push_back(static_cast<OpenThermMessageID>(id.as<int>()));
 
-    if (!init || (mode != otMode) || (bp != bypass)) {
+    const bool modeChanged = mode != otMode;
+    if (!init || modeChanged || bp != bypass || suppressed != suppressedMessages) {
+        suppressedMessages.swap(suppressed);
         bypass = bp;
         setOTMode(mode);
         discFlag = false;
-        if (mode != otMode) {
+        if (modeChanged) {
             master.resetCounters();
             slave.resetCounters();
         }
