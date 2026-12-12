@@ -43,6 +43,7 @@ class Presence(unittest.TestCase):
                        "dhw": {"setpoint": 53}}
         self.last_run = 0
         self.request_time = 0
+        self.options = ["idle", "away", "home", "approach", "approach_away", "manual", "failed"]
         self.km = 3
         self.source = "gps"
         self.changed = 0
@@ -62,9 +63,10 @@ class Presence(unittest.TestCase):
                 return SimpleNamespace(last_changed=changed)
 
         ctx = dict(trigger=trigger, tracker="gps", resident="resident",
-                   room="room", water="water", room_request="room_request",
+                   approaches=templates["approaches"], room="room", water="water", room_request="room_request",
                    water_request="water_request", requests=templates["requests"],
-                   states=States(), state_attr=lambda e, attr: self.source if attr == 'source' else self.targets[e],
+                   states=States(), state_attr=lambda e, attr: self.source if attr == 'source' else
+                   self.options if attr == "options" else self.targets[e],
                    is_state=lambda e, val: self.state[e] == val,
                    has_value=lambda e: self.state[e] not in ("unknown", "unavailable"),
                    distance=lambda zone, p: self.km if p == "resident" else p["distance"], now=lambda: 100,
@@ -169,6 +171,43 @@ class Presence(unittest.TestCase):
         self.report["slave"]["connected"] = True
         self.state["room_attempts"] = "unavailable"
         self.assertEqual(self.decide(), "keep")
+
+    def test_withdraw_preserves_interrupted_departure(self):
+        self.state.update(room_request="idle", water_request="manual", resident="work")
+        self.targets["room"] = self.report["heatercircuit"][0]["roomsetpoint"] = 20
+        self.report["slave"]["connected"] = False
+        for before, after, decision in [
+                (person("home"), person("work", 6), "away"),
+                (person("work", 6), person("work", 4), "approach_away"),
+                (person("work", 4), person("work", 3), "keep"),
+                (person("work", 3), person("work", 6), "away")]:
+            event = dict(id="presence", from_state=before, to_state=after)
+            self.assertEqual(self.decide(trigger=event, apply=True), decision)
+            self.assertEqual(self.decide("water", event, True), "keep")
+        self.report["slave"]["connected"] = True
+        self.assertEqual(self.decide(apply=True), 16)
+        self.assertEqual(self.state["water_request"], "manual")
+
+    def test_approach_can_preheat_until_expiry_or_arrival(self):
+        self.state.update(water_request="approach_away", resident="work")
+        self.targets["water"] = self.report["dhw"]["setpoint"] = 40
+        self.assertEqual(self.decide("water", apply=True), 53)
+        self.targets["water"] = self.report["dhw"]["setpoint"] = 53
+        self.assertEqual(self.decide("water", apply=True), "keep")
+        self.request_time = -801
+        self.assertEqual(self.decide("water", apply=True), "away")
+        self.assertEqual(self.decide("water"), 40)
+        self.state.update(water_request="approach_away", resident="home")
+        self.assertEqual(self.decide("water"), "idle")
+        arrival = dict(id="presence", from_state=person("work", 1), to_state=person("home"))
+        self.assertEqual(self.decide("water", arrival), "home")
+
+    def test_legacy_helper_does_not_drop_departure(self):
+        self.options.remove("approach_away")
+        self.state.update(room_request="away", resident="work")
+        approach = dict(id="presence", from_state=person("work", 6), to_state=person("work", 4))
+        self.assertEqual(self.decide(trigger=approach, apply=True), "keep")
+        self.assertEqual(self.state["room_request"], "away")
 
     def test_tracker(self):
         for invalid in ("unknown", "unavailable"):

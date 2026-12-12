@@ -3,10 +3,12 @@ blueprint:
   domain: automation
   description: >-
     Follow presence for the first heating circuit and hot water. Give each
-    climate an input_select with options idle, away, home, approach, manual, failed
+    climate an input_select with options idle, away, home, approach, approach_away, manual, failed
     and a separate input_number from 0 to 3 with step 1 and no initial value.
     Three unconfirmed commands stop retries until the next arrival or departure.
-    A user command or an unsolicited target change holds that climate.
+    An approach during a pending departure resumes the away request if
+    cancelled or expired. A user command or an unsolicited target change
+    holds that climate.
     To resume, restore a preset and select idle on its helper.
   input:
     resident:
@@ -89,7 +91,8 @@ variables:
   water: !input water
   room_request: !input room_request
   water_request: !input water_request
-  requests: ['home', 'away', 'approach']
+  requests: ['home', 'away', 'approach', 'approach_away']
+  approaches: ['approach', 'approach_away']
   # Capture the pending request before this run waits in the automation queue.
   # An earlier MQTT run may finish it before the climate update is processed.
   adjustment_request: >-
@@ -148,7 +151,8 @@ conditions:
     value_template: >-
       {{ (intent in requests and
           (states(room_request) not in [intent, 'manual'] or states(water_request) not in [intent, 'manual'])) or
-         (intent == 'withdraw' and 'approach' in [states(room_request), states(water_request)]) or
+         (intent == 'withdraw' and
+          (states(room_request) in approaches or states(water_request) in approaches)) or
          room in manual_targets or water in manual_targets or
          (intent == 'report' and
           (states(room_request) in requests or states(water_request) in requests) and
@@ -189,7 +193,7 @@ actions:
             desired: "{{ repeat.item.away if pending == 'away' else repeat.item.home }}"
             # Recheck the live location after outages, even if a tracker event was missed.
             approach_valid: >-
-              {% if pending == 'approach' and intent == 'report' and
+              {% if pending in approaches and intent == 'report' and
                     not is_state(resident, 'home') and state_attr(resident, 'source') == tracker %}
                 {% set km = distance('zone.home', resident) %}
                 {{ km is number and km <= 5 and
@@ -217,11 +221,14 @@ actions:
                 {% endif %}
               {% elif pending == 'manual' or attempts < 0 or not has_value(helper) %}
                 {{ 'keep' }}
-              {% elif intent == 'withdraw' and pending == 'approach' %}
-                {{ 'idle' }}
+              {% elif intent == 'withdraw' and pending in approaches %}
+                {{ 'away' if pending == 'approach_away' else 'idle' }}
               {% elif intent in requests %}
-                {% if pending == intent or (pending == 'failed' and intent == 'approach') %}
+                {% if pending == intent or (intent == 'approach' and pending in ['failed', 'approach_away']) %}
                   {{ 'keep' }}
+                {% elif intent == 'approach' and pending == 'away' %}
+                  {# An older helper without the new option must keep the departure. #}
+                  {{ 'approach_away' if 'approach_away' in (state_attr(helper, 'options') or []) else 'keep' }}
                 {% else %}
                   {{ 'idle' if has_value(entity) and current is number and current not in presets else intent }}
                 {% endif %}
@@ -230,8 +237,8 @@ actions:
               {% elif (pending == 'away' and is_state(resident, 'home')) or
                       (pending == 'home' and not is_state(resident, 'home')) %}
                 {{ 'idle' }}
-              {% elif pending == 'approach' and not approach_valid %}
-                {{ 'idle' }}
+              {% elif pending in approaches and not approach_valid %}
+                {{ 'away' if pending == 'approach_away' and not is_state(resident, 'home') else 'idle' }}
               {% elif not has_value(entity) or current is not number or reported is not number %}
                 {{ 'keep' }}
               {% elif current not in presets or reported not in presets %}
@@ -239,12 +246,12 @@ actions:
               {% elif reported == desired %}
                 {# Report can precede the entity update. Keep its echo identifiable,
                    without issuing another command while HA catches up. #}
-                {{ 'keep' if attempts > 0 and current != desired else 'idle' }}
+                {{ 'keep' if pending == 'approach_away' or (attempts > 0 and current != desired) else 'idle' }}
               {% elif as_timestamp(now()) - as_timestamp(states[entity].last_changed) < 10 or
                       (attempts > 0 and as_timestamp(now()) - as_timestamp(states[repeat.item.counter].last_changed) < 15) %}
                 {{ 'keep' }}
               {% elif attempts >= 3 %}
-                {{ 'failed' }}
+                {{ 'away' if pending == 'approach_away' else 'failed' }}
               {% else %}
                 {{ 'send' }}
               {% endif %}
