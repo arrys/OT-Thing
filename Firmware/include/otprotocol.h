@@ -35,6 +35,12 @@ constexpr PortConfig portConfig(int mode, bool hasBypass, bool bypass, bool enab
     }
 }
 
+// Both local controls can stop heating. Room Heat only disables compensation.
+template<class Mode>
+constexpr bool heatingEnabled(Mode flow, Mode room) {
+    return flow != Mode::MODE_OFF && room != Mode::MODE_OFF;
+}
+
 struct ApplianceProfile {
     static constexpr const char *blw = "blw-mono-awhp-11-tr";
     bool forceCooling = false;

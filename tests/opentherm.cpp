@@ -28,6 +28,19 @@ static void frames() {
         assert(!Frame::matches(read, ack ^ (1u << bit)));
 }
 
+static void roomOff() {
+    enum Mode { MODE_OFF, MODE_HEAT, MODE_AUTO };
+    for (Mode flow : {MODE_OFF, MODE_HEAT, MODE_AUTO}) {
+        for (Mode room : {MODE_OFF, MODE_HEAT, MODE_AUTO}) {
+            const bool enabled = OTProtocol::heatingEnabled(flow, room);
+            const auto frame = Frame::buildSetBoilerStatusRequest(enabled, true, true, false, enabled, true);
+            const bool heating = flow != MODE_OFF && room != MODE_OFF;
+            assert((frame & 0x1100) == (heating ? 0x1100 : 0));
+            assert((frame & 0x2600) == 0x2600); // DHW, BLW cooling and summer mode unchanged
+        }
+    }
+}
+
 static void statusParity() {
     for (unsigned flags = 0; flags < 128; ++flags) {
         for (unsigned bit = 0; bit <= 16; ++bit) {
@@ -272,6 +285,7 @@ int main() {
     frames();
     conversations();
     roomUnit();
+    roomOff();
     statusParity();
     fixedPoint();
     puts("OpenTherm tests passed");

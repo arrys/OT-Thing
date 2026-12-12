@@ -119,8 +119,10 @@ void CHcontrol::getJson(JsonObject &obj) {
     HADiscovery::ClimateAction roomAction;
     if (devconfig.masterOvrdEnabled && ovrdOn.active)
         roomAction = ovrdOn.value ? HADiscovery::ACTION_HEATING : HADiscovery::ACTION_OFF;
+    else if (!OTProtocol::heatingEnabled(mode, roomComp.mode))
+        roomAction = HADiscovery::ACTION_OFF;
     else
-        roomAction = haDisc.calcAction(getChActive(), config.roomSuspend.enabled && roomSuspended);
+        roomAction = haDisc.calcAction(getChActive(), true);
     obj[FPSTR(STR_STATKEY_ROOMACTION)] = haDisc.getClimateActionStr(roomAction);
 
     if (lastFlowTempSrc != Sensor::SOURCE_NA)
@@ -233,11 +235,7 @@ bool CHcontrol::getChOn() {
     if ((mode == HADiscovery::MODE_AUTO) && (millis() < 300000UL) && !outsideTemp)
         return false;
 
-    // roomComp.mode is the room-compensation mode, not a demand signal. getFlow()
-    // already omits the compensation offset when it is off, so gating the whole
-    // circuit on it here would switch heating off entirely whenever room
-    // compensation was disabled (e.g. a retained MQTT roomMode1=off).
-    if ( (mode == HADiscovery::MODE_OFF) || (getFlow() == 0.0) )
+    if (!OTProtocol::heatingEnabled(mode, roomComp.mode) || getFlow() == 0.0)
         return false;
 
     if (config.roomSuspend.enabled && roomSuspended)
@@ -491,7 +489,7 @@ bool CHcontrol::sendDiscoveries(const bool en) {
     haDisc.setActionTemplate(mqtt.getValueTemplate(Mqtt::VALTMPL_HEATING_CIRCUIT, STR_STATKEY_ROOMACTION, channel));
     // The presence automation needs the device's confirmed target.
     haDisc.setOptimistic(false);
-    haDisc.setModes(0x00);
+    haDisc.setModes(0x07); // Off, Heat (no compensation), Auto (compensated)
     haDisc.setSlaveAvailability();
     if (!haDisc.publish(roomSetPoint[channel].isMqttSource() && en))
         return false;
