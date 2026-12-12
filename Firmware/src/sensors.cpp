@@ -157,8 +157,10 @@ AutoSensor::AutoSensor():
 }
 
 void AutoSensor::set(const double val, const Source src, const Source lastSrc) {
+    if (lastSrc == SOURCE_MQTT && lastSetSrc == SOURCE_HTTP && setFlag && val == value)
+        return; // Dashboard command echoed by the broker.
     if ((this->src == SOURCE_AUTO) && (src != SOURCE_NA)) {
-        if (val != values[src]) {
+        if (val != values[src] || lastSrc == SOURCE_HTTP) {
             Sensor::set(val, SOURCE_AUTO, lastSrc);
             values[src] = val;
         }

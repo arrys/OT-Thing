@@ -75,7 +75,9 @@ bool DHWControl::setSetpoint(const double temp, const Sensor::Source src) {
             setDhwRequest.force();
             return true;
         }
-        if (ctrlSource == SOURCE_OTTHING)
+        // The dashboard publishes the same target to MQTT for retention.
+        // Its echo must not erase the origin of the manual adjustment.
+        if (src == Sensor::SOURCE_HTTP || (ctrlSource == SOURCE_OTTHING && lastSetpointSrc != Sensor::SOURCE_HTTP))
             lastSetpointSrc = src;
     }
     return false;

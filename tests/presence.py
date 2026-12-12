@@ -432,6 +432,41 @@ class Presence(unittest.TestCase):
                 self.assertEqual(self.decide(entity, apply=True), "idle")
                 self.assertEqual(self.state[entity + "_attempts"], "0")
 
+    def test_dashboard_preset_during_cancellation(self):
+        for entity, home, away in (("room", 20, 16), ("water", 53, 40)):
+            for first in ("mqtt", "entity"):
+                for arrival in (True, False):
+                    self.setUp()
+                    wanted, manual = (home, away) if arrival else (away, home)
+                    self.state.update(room_request="idle", water_request="idle",
+                                      resident="home" if arrival else "work")
+                    self.state[entity + "_request"] = "home" if arrival else "away"
+                    self.state[entity + "_command"] = "away" if arrival else "home"
+                    self.state[entity + "_attempts"] = "0" if arrival else "1"
+                    self.targets[entity] = wanted
+                    record, key, src = ((self.report["dhw"], "setpoint", "lastSetpointSrc")
+                                        if entity == "water" else
+                                        (self.report["heatercircuit"][0], "roomsetpoint", "roomSetpointSrc"))
+                    record[key] = wanted
+                    record[src] = -2
+                    self.assertEqual(self.decide(entity), "keep")  # old, unchanged reading
+                    event = self.adjustment(entity, wanted, manual)
+                    if first == "entity":
+                        self.targets[entity] = manual
+                        self.assertEqual(self.decide(entity, event, True), "keep")
+                    record[key] = manual
+                    self.assertEqual(self.decide(entity, apply=True), "manual")
+                    self.targets[entity] = manual
+                    self.assertEqual(self.decide(entity, apply=True), "keep")
+                    self.assertEqual(self.state[entity + "_request"], "manual")
+                    self.assertEqual(self.state[entity + "_command"], "idle")
+
+    def test_flow_source_is_not_room_origin(self):
+        self.state.update(room_request="away", room_command="home", room_attempts="0", resident="work")
+        self.report["heatercircuit"][0].update(roomsetpoint=20, lastSetpointSrc=-2)
+        self.targets["room"] = 20
+        self.assertEqual(self.decide(), 16)
+
     def test_cancelled_preheat_respects_manual_and_expires(self):
         self.state.update(water_request="away", water_command="home", water_attempts="1", resident="work")
         self.targets["water"] = self.report["dhw"]["setpoint"] = 40

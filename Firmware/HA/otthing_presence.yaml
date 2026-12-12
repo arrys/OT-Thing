@@ -13,6 +13,7 @@ blueprint:
     response for up to 15 minutes and restore the away preset if it arrives.
     Also track outstanding commands across rapid departures and returns.
     A user command or an unsolicited target change holds that climate.
+    During cancellation the dashboard source takes priority over delayed replies.
     To resume, restore a preset and select idle on its helper.
   input:
     resident:
@@ -215,6 +216,16 @@ actions:
               {% else %}
                 {{ none }}
               {% endif %}
+            # HTTP is Sensor::SOURCE_HTTP (-2). The room's lastSetpointSrc
+            # belongs to flow control, so use only its dedicated room field.
+            dashboard_change: >-
+              {% if intent == 'report' and reported is number %}
+                {% set data = trigger.payload_json %}
+                {{ (data.heatercircuit[0].get('roomSetpointSrc') if entity == room
+                    else data.dhw.get('lastSetpointSrc')) == -2 }}
+              {% else %}
+                {{ false }}
+              {% endif %}
             desired: "{{ repeat.item[goal] }}"
             # Recheck the live location after outages, even if a tracker event was missed.
             approach_valid: >-
@@ -256,6 +267,9 @@ actions:
                 {% endif %}
               {% elif pending == 'manual' or attempts < 0 or not has_value(helper) or sent not in ['idle', 'home', 'away', 'preheated'] %}
                 {{ 'keep' }}
+              {% elif reversing and dashboard_change and reported != desired %}
+                {# A dashboard choice of the cancelled preset is not a late reply. #}
+                {{ 'manual' }}
               {% elif expired and intent in ['report', 'expiry'] %}
                 {% if reported is number and reported != desired %}
                   {{ 'manual' }}

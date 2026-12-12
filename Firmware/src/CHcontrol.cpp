@@ -100,8 +100,11 @@ void CHcontrol::getJson(JsonObject &obj) {
     obj[FPSTR(STR_STATKEY_SUSPENDED)] = roomSuspended || minSuspended || outSuspended;
 
     double rsp, rt;
-    if (roomSetPoint[channel].get(rsp))
+    if (roomSetPoint[channel].get(rsp)) {
         obj[FPSTR(STR_STATKEY_ROOMSETPOINT)] = rsp;
+        // lastSetpointSrc on this circuit describes flow, not the room target.
+        obj[F("roomSetpointSrc")] = (int) roomSetPoint[channel].lastSetSrc;
+    }
         
     if (roomTemp[channel].get(rt))
         obj[FPSTR(STR_STATKEY_ROOMTEMP)] = rt;
