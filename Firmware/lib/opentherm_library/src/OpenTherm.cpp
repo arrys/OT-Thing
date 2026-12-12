@@ -150,7 +150,7 @@ bool IRAM_ATTR OpenTherm::isReady()
 {
     return (rxStatus == OpenThermRxStatus::IDLE)
         && (txStatus == OpenThermTxStatus::IDLE)
-        && (micros() - delayTimestamp < 0x80000000);
+        && txDelay.ready(micros());
 }
 
 bool OpenTherm::requestLowPower()
@@ -423,13 +423,6 @@ void OpenTherm::processResponse()
 #endif
 }
 
-void OpenTherm::setDelay(uint16_t ms) {
-    unsigned long newDelay;
-    newDelay = micros() + ms * 1000UL;
-    if (newDelay > delayTimestamp)
-        delayTimestamp = newDelay;
-}
-
 void OpenTherm::process()
 {
     noInterrupts();
@@ -438,6 +431,7 @@ void OpenTherm::process()
     unsigned long reqts = requestTimestamp;
     interrupts();
     unsigned long newTs = micros();
+    txDelay.ready(newTs); // expire waits even when the port is only receiving
 
     switch (txStatus) {
     case OpenThermTxStatus::LOW_POWER_LOW_1:
@@ -482,7 +476,7 @@ void OpenTherm::process()
     if ( (st != OpenThermRxStatus::IDLE) && ((newTs - ts) > 5000)) {
         rxIdleLevel = rxPinState ^ rxIdleLevel;
         if (smartPowerEnabled) {
-            setDelay(IDLE_TIME_AFTER_SWITCH); // idle time after switch; wait for reply after idle level switch of master
+            txDelay.extend(newTs, IDLE_TIME_AFTER_SWITCH); // idle time after switch; wait for reply after idle level switch of master
             if (st == OpenThermRxStatus::RX_START_BIT) {
                 st = OpenThermRxStatus::IDLE;
                 if (rxIdleLevel && !txIdleLevel)
@@ -498,7 +492,7 @@ void OpenTherm::process()
         txIdleChangeRequest = false;
         txIdleLevel = !txIdleLevel;
         setIdleState();
-        setDelay(10); // wait 10 ms after idle switch
+        txDelay.extend(newTs, 10); // wait 10 ms after idle switch
     }
 
     switch (st) {
@@ -506,7 +500,7 @@ void OpenTherm::process()
         rxStatus = OpenThermRxStatus::IDLE;
         if (!isSlave)
             txStatus = OpenThermTxStatus::IDLE;
-        delayTimestamp = newTs + (isSlave ? RESPONSE_TIME : requestDelay) * 1000UL;
+        txDelay.extend(newTs, isSlave ? RESPONSE_TIME : requestDelay);
         responseStatus = (isSlave ? isValidRequest(response) : isValidResponse(response)) ? OpenThermResponseStatus::SUCCESS : OpenThermResponseStatus::INVALID;
         if (isSlave && (responseStatus == OpenThermResponseStatus::SUCCESS) && (getDataID(response) == OpenThermMessageID::MConfigMMemberIDcode))
             smartPowerEnabled = (response & 0x0100) != 0;

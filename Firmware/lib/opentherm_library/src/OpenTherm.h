@@ -26,6 +26,7 @@ P MGS-TYPE SPARE DATA-ID  DATA-VALUE
 #endif
 
 #include "OpenThermFrame.h"
+#include "OpenThermDelay.h"
 
 enum class OpenThermRxStatus : byte
 {
@@ -131,7 +132,7 @@ protected:
     volatile byte responseBitIndex;
     volatile OpenThermTxStatus txStatus;
     volatile unsigned long requestTimestamp;
-    volatile unsigned long delayTimestamp;
+    OpenThermDelay txDelay;
 
     volatile bool smartPowerEnabled {false};
     volatile bool rxIdleLevel {false};
@@ -139,7 +140,6 @@ protected:
     volatile bool rxPinState;
     volatile bool txIdleChangeRequest {false};
     volatile unsigned long lowPowerSignalTimestamp {0};
-    void setDelay(uint16_t ms);
 
 #if defined(SOC_GPTIMER_SUPPORTED) && SOC_GPTIMER_SUPPORTED
     gptimer_handle_t txTimer;

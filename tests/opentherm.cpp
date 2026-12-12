@@ -1,4 +1,5 @@
 #include "otprotocol.h"
+#include <OpenThermDelay.h>
 #include <cassert>
 #include <cstdio>
 
@@ -170,9 +171,32 @@ static void installedController() {
                           Frame::buildResponse(READ_ACK, SConfigSMemberIDcode, config)));
 }
 
+static void portTiming() {
+    OpenThermDelay idle;
+    assert(idle.ready(0));
+    assert(idle.ready(0x80000000u));
+    assert(idle.ready(0xffffffffu));
+
+    OpenThermDelay port;
+    port.extend(1000, 100);
+    assert(!port.ready(100999));
+    assert(port.ready(101000));
+    assert(port.ready(101000u + 0x80000000u));
+    assert(port.ready(1000)); // a whole micros() period later
+
+    const uint32_t start = 0xfffff000u;
+    port.extend(start, 50);
+    port.extend(start + 5000, 10); // do not shorten the response delay
+    assert(!port.ready(start + 49999));
+    port.extend(start + 49999, 20);
+    assert(!port.ready(start + 69998));
+    assert(port.ready(start + 69999));
+}
+
 int main() {
     silentOptionalProbe();
     rejectedStatusSend();
+    portTiming();
     installedController();
     frames();
     conversations();
