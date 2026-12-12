@@ -12,6 +12,10 @@ namespace MqttCommands {
 struct TemperatureRange {
     double low, high;
 
+    constexpr bool contains(double value) const {
+        return low <= value && value <= high;
+    }
+
     std::optional<double> parse(std::string_view payload) const {
         if (payload.empty() || payload.back() == '.' || payload.front() == '.' ||
             payload.starts_with("-.") || (low >= 0 && payload.front() == '-'))
@@ -20,7 +24,7 @@ struct TemperatureRange {
         const auto end = payload.data() + payload.size();
         const auto result = std::from_chars(payload.data(), end, value, std::chars_format::fixed);
         if (result.ec != std::errc{} || result.ptr != end || !std::isfinite(value) ||
-            !(low <= value && value <= high))
+            !contains(value))
             return std::nullopt;
         return value;
     }

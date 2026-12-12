@@ -210,6 +210,9 @@ Room targets are 10–30, DHW targets 5–65 and flow targets 20 through the
 configured circuit maximum. A live flow target of zero explicitly selects
 Auto for compatibility with 2.59. Retained zero flow targets are ignored.
 Malformed or out-of-range commands leave the existing target and mode unchanged.
+The dashboard and local DHW schedule use the same 5–65 °C range. Legacy
+values above 65 °C load as 65 °C. New configuration uploads outside the
+range are rejected.
 
 The bypass switch accepts only live `ON` and `OFF` commands. It ignores broker replays. Save the desired startup bypass setting in the web interface. Missing or invalid OpenTherm modes and malformed bypass settings start in bypass with room-unit power off.
 

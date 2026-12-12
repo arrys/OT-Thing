@@ -1,4 +1,5 @@
 #include "dhwControl.h"
+#include "otconfig.h"
 #include "devstatus.h"
 #include "otvalues.h"
 #include "devconfig.h"
@@ -12,6 +13,7 @@ void DHWControl::loop() {
 }
 
 void DHWControl::setConfig(JsonObject &obj) {
+    OTProtocol::normalizeDhw(obj);
     savedOn.apply(on, obj[F("dhwOn")] | false);
     if (savedSetpoint.apply(setpoint, obj[F("dhwTemperature")] | 45.0)) {
         lastSetpointSrc = Sensor::SOURCE_NA;
@@ -102,7 +104,7 @@ double DHWControl::getSetpointRU() const {
 
 bool DHWControl::sendDiscoveries(const bool en) {
     haDisc.createClima(F("DHW"), Mqtt::TOPIC_DHWSETTEMP);
-    haDisc.setMinMaxTemp(5, 65, 1);
+    haDisc.setMinMaxTemp(MqttCommands::hotWater.low, MqttCommands::hotWater.high, 1);
     haDisc.setCurrentTemperatureTemplate(mqtt.getValueTemplate(Mqtt::VALTMPL_SLAVE, getOTname(OpenThermMessageID::Tdhw)));
     haDisc.setInitial(45);
     haDisc.setModeCommandTopic(mqtt.getCmdTopic(Mqtt::TOPIC_DHWMODE));

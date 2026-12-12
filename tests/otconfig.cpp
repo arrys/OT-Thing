@@ -28,6 +28,24 @@ static void profileSave() {
     assert(heat && !water && target == 40 && supply == 37);
 }
 
+static void dhwLimits() {
+    JsonDocument doc;
+    assert(!deserializeJson(doc, R"({"dhwTemperature":70,"dhwSchedule":{"enabled":true,
+        "entries":[{"temp":82},{"temp":4},{"temp":53},{"temp":"bad"}]}})"));
+    auto boiler = doc.as<JsonObject>();
+    assert(!OTProtocol::normalizeDhw(boiler)); // reject new uploads
+    assert(boiler["dhwTemperature"] == 65); // migrate existing settings
+    auto entries = boiler["dhwSchedule"]["entries"].as<JsonArray>();
+    assert(entries[0]["temp"] == 65 && entries[1]["temp"] == 5);
+    assert(entries[2]["temp"] == 53 && entries[3]["temp"] == 45);
+    assert(OTProtocol::normalizeDhw(boiler));
+    boiler["dhwTemperature"] = 40;
+    assert(OTProtocol::normalizeDhw(boiler) && boiler["dhwTemperature"] == 40);
+    entries[1]["temp"] = 65.01;
+    assert(!OTProtocol::normalizeDhw(boiler));
+    assert(OTProtocol::normalizeDhw(JsonObject{}));
+}
+
 static void chOffTemperature() {
     JsonDocument doc;
     auto boiler = doc.to<JsonObject>();
@@ -133,6 +151,7 @@ int main() {
     scheduleReconnection();
     safeSave();
     chOffTemperature();
+    dhwLimits();
     profileSave();
     std::ifstream input("tests/portconfig.json");
     JsonDocument cases;

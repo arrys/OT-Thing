@@ -174,6 +174,10 @@ void Portal::begin(bool configMode) {
                 request->send(400);
                 return;
             }
+            if (!OTProtocol::normalizeDhw(doc["boiler"].as<JsonObject>())) {
+                request->send(400, "text/plain", "DHW targets must be between 5 and 65 C");
+                return;
+            }
             // A stale browser must not switch off a newer HA bypass
             // command between status polls. The switch uses /set first.
             if (request->hasParam("checkBypass") && otcontrol.activeBypass()

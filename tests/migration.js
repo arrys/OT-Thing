@@ -65,3 +65,26 @@ assert.equal(config.bypass, false); // live changes resume after confirmation
 live = true;
 restore({otMode: 1, bypass: false});
 assert.equal(config.bypass, true); // an active bypass always wins
+
+// Existing devices and imported backups use the same bounds as the dashboard.
+const boiler = {dhwTemperature: 70, dhwSchedule: {entries: [82, 4, 53, "bad"].map(temp => ({temp}))}};
+migrate({boiler});
+assert.equal(boiler.dhwTemperature, 65);
+assert.deepEqual(boiler.dhwSchedule.entries.map(e => e.temp), [65, 5, 53, 45]);
+assert.match(html, /field="boiler.dhwTemperature"[\s\S]*?<input type="range" min="5" max="65"/);
+assert.match(html, /id="dhwSchedSetpoint" type="number" min="5" max="65"/);
+const requests = [];
+const statuscache = {dhw: {}};
+const adjust = require("node:vm").runInNewContext(
+    html.slice(html.indexOf("const SCHEDULE_PROGRAMS ="), html.indexOf("function getScheduleProgramStore")) +
+    html.slice(html.indexOf("function adjustDhwSetTemp("), html.indexOf("function setDhwMode(")) +
+    "adjustDhwSetTemp", {
+        statuscache, parseNumber: Number,
+        fetch: path => { requests.push(path); return Promise.resolve({ok: true}); },
+        updateHeroMetrics() {}, flashElement() {}
+    });
+for (const [current, delta] of [[70, -1], [65, 1], [53, -1], [5, -1], [5, 1]]) {
+    statuscache.dhw.setpoint = current;
+    adjust(delta);
+}
+assert.deepEqual(requests, ["/set?dhwSetTemp=65", "/set?dhwSetTemp=52", "/set?dhwSetTemp=6"]);
