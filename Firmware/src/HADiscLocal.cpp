@@ -60,6 +60,18 @@ void OTThingHADiscovery::setSlaveAvailability() {
     setAvailability(mqtt.getStatusTopic(), F("{{ 'online' if (value | int(0) | bitwise_and(2)) != 0 else 'offline' }}"));
 }
 
+void OTThingHADiscovery::setCoolingAvailability() {
+    // ID 0 can still enable cooling when percentage writes are unavailable.
+    doc[F("availability_mode")] = F("all");
+    auto availability = doc[F("availability")].to<JsonArray>();
+    auto link = availability.add<JsonObject>();
+    link[F("topic")] = mqtt.getStatusTopic();
+    link[F("value_template")] = F("{{ 'online' if (value | int(0) | bitwise_and(2)) != 0 else 'offline' }}");
+    auto signal = availability.add<JsonObject>();
+    signal[F("topic")] = defaultStateTopic;
+    signal[F("value_template")] = F("{{ 'online' if (value_json.get('cooling') or {}).get('controlAvailable') == true else 'offline' }}");
+}
+
 void OTThingHADiscovery::setRoomunitAvailability() {
     setAvailability(mqtt.getStatusTopic(), F("{{ 'online' if (value | int(0) | bitwise_and(4)) != 0 else 'offline' }}"));
 }

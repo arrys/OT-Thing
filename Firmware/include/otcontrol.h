@@ -53,6 +53,8 @@ private:
     OTProtocol::MasterSchedule schedule;
     bool sendStatus();
     bool sendControls();
+    bool coolingControlAvailable() const;
+    void retryCoolingControl();
     void pollExtra();
     using OTMode = OTProtocol::OTMode;
     using enum OTProtocol::OTMode;
@@ -136,7 +138,7 @@ public:
     void setChCtrlMode(const HADiscovery::ClimateMode mode, const uint8_t channel);
     void setDhwCtrlMode(const HADiscovery::ClimateMode mode);
     bool setCoolingMode(const bool on);
-    void setCoolingCtrl(const int ctrl);
+    bool setCoolingCtrl(uint8_t percent);
     // Re-read the slave capability words on the next poll cycle.
     //
     // The heat/cool config is also polled every 30 seconds; ventilation config

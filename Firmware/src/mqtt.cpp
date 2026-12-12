@@ -395,9 +395,8 @@ bool Mqtt::setValue(const String &key, const String &value, const bool viaHttp, 
 
     case TOPIC_COOLINGCTRL: {
         const auto percent = MqttCommands::coolingPercent(payload, retained);
-        if (!percent)
+        if (!percent || !otcontrol.setCoolingCtrl(*percent))
             return false;
-        otcontrol.setCoolingCtrl(*percent);
         retain = false;
         break;
     }

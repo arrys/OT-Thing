@@ -20,6 +20,7 @@ public:
     bool publish(const bool avail, const Mqtt::ValueTemplateType vt, PGM_P field, const uint8_t ch=-1);
     HADiscovery::ClimateAction calcAction(const bool active, const bool enabled, const HADiscovery::ClimateAction actAction = HADiscovery::ACTION_HEATING);
     void setSlaveAvailability();
+    void setCoolingAvailability();
     void setRoomunitAvailability();
     void setOTThingAvailability();
 };

@@ -151,6 +151,7 @@ public:
     virtual void init(const bool enabled);
     bool isEnabled() const;
     void requestRefresh();
+    bool retryCoolingWrite();
     static OTValue* getSlaveValue(const OpenThermMessageID id);
     static OTValue* getSlaveValue(const String otname);
     static OTValue* getMasterValue(const OpenThermMessageID id);

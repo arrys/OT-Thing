@@ -502,8 +502,11 @@ void OTControl::OnRxMaster(const unsigned long msg, const OpenThermResponseStatu
             extraValues[id] = msg & 0xffff;
     }
     if (requestType != READ_DATA || id == Status || id == StatusVentilationHeatRecovery) {
-        if (auto *val = OTValue::getMasterValue(id))
+        if (auto *val = OTValue::getMasterValue(id)) {
             val->setMsgResult(mt);
+            if (id == CoolingControl && !val->isEnabled())
+                boilerCtrl.coolingCtrl = 0;
+        }
     }
 }
 
@@ -769,7 +772,12 @@ void OTControl::getJson(JsonObject &obj) {
     if (OTValue::slaveConfig->hasCooling()) {
         JsonObject jCooling = obj[FPSTR(STR_STATKEY_COOLING)].to<JsonObject>();
         jCooling[FPSTR(STR_STATKEY_CTRLMODE)] = boilerCtrl.cooling.enabled;
-        jCooling[FPSTR(STR_STATKEY_SETPOINT)] = boilerCtrl.coolingCtrl;
+        const bool available = coolingControlAvailable();
+        jCooling[F("controlAvailable")] = available;
+        if (available)
+            jCooling[FPSTR(STR_STATKEY_SETPOINT)] = boilerCtrl.coolingCtrl;
+        else
+            jCooling[FPSTR(STR_STATKEY_SETPOINT)] = nullptr;
         if (boilerCtrl.cooling.enabled) {
             if (OTValue::status->getCoolingActive())
                 jCooling[FPSTR(STR_STATKEY_ACTION)] = FPSTR(HA_ACTION_COOLING);
@@ -911,7 +919,7 @@ bool OTControl::sendCapDiscoveries() {
     haDisc.setUnit(FPSTR(HA_UNIT_PERCENT));
     haDisc.setIcon(F("mdi:snowflake-thermometer"));
     haDisc.setRetain(false);
-    haDisc.setSlaveAvailability();
+    haDisc.setCoolingAvailability();
     if (!haDisc.publish(OTValue::slaveConfig->hasCooling(), Mqtt::VALTMPL_COOLING, STR_STATKEY_SETPOINT))
         return false;
 
@@ -953,6 +961,8 @@ bool OTControl::repollCapabilities(JsonObject response) {
         before[F("value")] = String(word, HEX);
     }
     capabilities->requestRefresh();
+    if (slaveApp == SLAVEAPP_HEATCOOL)
+        retryCoolingControl();
 
     // Capability answers gate which entities exist, so discovery has to run
     // again once the new values land.
@@ -969,9 +979,24 @@ void OTControl::setTurboDuration(const uint32_t duration, const uint8_t channel)
     chcontrol[channel].turbo.endTime = time(nullptr) + duration * 60;
 }
 
-void OTControl::setCoolingCtrl(const int ctrl) {
-    boilerCtrl.coolingCtrl = (uint8_t) constrain(ctrl, 0, 100);
+bool OTControl::coolingControlAvailable() const {
+    return isMaster() && !bypass.enabled() && OTValue::slaveConfig->hasCooling()
+        && OTValue::getMasterValue(CoolingControl)->isEnabled();
+}
+
+void OTControl::retryCoolingControl() {
+    if (isMaster() && OTValue::getMasterValue(CoolingControl)->retryCoolingWrite()) {
+        boilerCtrl.coolingCtrl = 0;
+        setCoolingCtrlSetpoint.force();
+    }
+}
+
+bool OTControl::setCoolingCtrl(uint8_t percent) {
+    if (!coolingControlAvailable() || percent > 100)
+        return false;
+    boilerCtrl.coolingCtrl = percent;
     setCoolingCtrlSetpoint.force();
+    return true;
 }
 
 void OTControl::setConfig(JsonObject &config) {
@@ -1036,6 +1061,8 @@ void OTControl::setConfig(JsonObject &config) {
     boilerConfig.ch2AlwaysOn = boiler[F("ch2AlwaysOn")] | false;
     const OTProtocol::ApplianceProfile selected(boiler[F("applianceProfile")] | "default");
     if (selected.forceCooling != profile().forceCooling) {
+        if (selected.forceCooling)
+            retryCoolingControl();
         discFlag = false;
         setCoolingCtrlSetpoint.force();
     }

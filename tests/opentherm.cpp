@@ -157,6 +157,26 @@ static void rejectedStatusSend() {
     assert(tries == 2);
 }
 
+static void coolingWriteRecovery() {
+    using OTProtocol::CoolingWrites;
+    int32_t count = 0;
+    assert(!CoolingWrites::retryable(false, count)); // explicit suppression
+    for (int pass = 0; pass < 2; ++pass) {
+        assert(CoolingWrites::record(UNKNOWN_DATA_ID, count));
+        assert(CoolingWrites::record(UNKNOWN_DATA_ID, count));
+        assert(CoolingWrites::record(DATA_INVALID, count));
+        assert(CoolingWrites::record(UNKNOWN_DATA_ID, count));
+        assert(CoolingWrites::record(WRITE_ACK, count));
+        assert(CoolingWrites::record(UNKNOWN_DATA_ID, count));
+        assert(CoolingWrites::record(UNKNOWN_DATA_ID, count));
+        const bool enabled = CoolingWrites::record(UNKNOWN_DATA_ID, count);
+        assert(!enabled && CoolingWrites::retryable(enabled, count));
+        count = 0; // explicit refresh
+    }
+    assert(CoolingWrites::record(WRITE_ACK, count));
+    assert(!CoolingWrites::retryable(true, count));
+}
+
 static void bypassAvailability() {
     OTProtocol::Link appliance, room;
     OTProtocol::Bypass bypass;
@@ -328,6 +348,7 @@ int main() {
     silentOptionalProbe();
     rejectedStatusSend();
     portTiming();
+    coolingWriteRecovery();
     bypassAvailability();
     bypassDuringSave();
     installedController();

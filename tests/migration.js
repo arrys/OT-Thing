@@ -88,3 +88,19 @@ for (const [current, delta] of [[70, -1], [65, 1], [53, -1], [5, -1], [5, 1]]) {
     adjust(delta);
 }
 assert.deepEqual(requests, ["/set?dhwSetTemp=65", "/set?dhwSetTemp=52", "/set?dhwSetTemp=6"]);
+
+// Unavailable percentage commands must never reach /set, including stale UI values.
+const coolingRequests = [];
+const adjustCooling = require("node:vm").runInNewContext(
+    html.slice(html.indexOf("function adjustCoolingCtrl("), html.indexOf("function setCoolingMode(")) +
+    "adjustCoolingCtrl", {
+        statuscache, parseNumber: Number,
+        fetch: path => { coolingRequests.push(path); return Promise.resolve({ok: true}); },
+        updateHeroMetrics() {}, flashElement() {}
+    });
+statuscache.cooling = {controlAvailable: false, setpoint: 45};
+adjustCooling(1);
+assert.deepEqual(coolingRequests, []);
+statuscache.cooling = {controlAvailable: true, setpoint: 0};
+adjustCooling(1);
+assert.deepEqual(coolingRequests, ["/set?coolingCtrl=1"]);

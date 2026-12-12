@@ -134,6 +134,23 @@ struct CoolingMode {
     }
 };
 
+// Count consecutive ID 7 rejections even after an earlier successful
+// write. A disabled entry with no rejections was suppressed by the user.
+struct CoolingWrites {
+    static bool record(Type result, int32_t &count) {
+        if (result == Type::UNKNOWN_DATA_ID)
+            count = count >= 0 ? -1 : count - 1;
+        else if (result == Type::WRITE_ACK)
+            count = 1;
+        else if (result == Type::DATA_INVALID)
+            count = 0; // the ID itself is known
+        return count > -3;
+    }
+    static bool retryable(bool enabled, int32_t count) {
+        return !enabled && count <= -3;
+    }
+};
+
 // Keep status and due controls ahead of optional reads. Even when a status
 // times out after the next deadline, give other requests a turn.
 class MasterSchedule {

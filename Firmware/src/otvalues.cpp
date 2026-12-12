@@ -540,6 +540,10 @@ void OTValue::setMsgResult(const OpenThermMessageType ty) {
      - a sent response to a connected master (roomunit)
     */
     lastMsgResult = ty;
+    if (id == CoolingControl && isMasterValue()) {
+        enabled = enabled && OTProtocol::CoolingWrites::record(ty, numSet);
+        return;
+    }
 
     switch (ty) {
         case OpenThermMessageType::UNKNOWN_DATA_ID:
@@ -567,6 +571,13 @@ void OTValue::init(const bool enabled) {
 
 bool OTValue::isEnabled() const {
     return enabled;
+}
+
+bool OTValue::retryCoolingWrite() {
+    if (id != CoolingControl || !OTProtocol::CoolingWrites::retryable(enabled, numSet))
+        return false;
+    requestRefresh();
+    return true;
 }
 
 void OTValue::requestRefresh() {

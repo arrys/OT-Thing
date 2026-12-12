@@ -282,6 +282,10 @@ In Master and Master+Slave modes this sets the OpenTherm cooling enable bit
 (ID 0). The separate cooling percentage (ID 7) starts at zero at boot.
 Only live whole percentages from 0 to 100 are accepted. Off sends zero and
 keeps the selected percentage in memory for the next On.
+Three unknown-ID replies disable ID 7, clear the percentage and mark that
+control unavailable in Home Assistant and the dashboard. The ID 0 switch
+stays usable. Re-poll capabilities or reselect BLW to retry at zero.
+Explicitly suppressed messages stay disabled.
 In Repeater mode the thermostat still supplies the cooling request. Bypass
 operation is unchanged.
 

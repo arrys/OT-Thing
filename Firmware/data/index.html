@@ -2413,6 +2413,7 @@
                 </div>
                 <div class="metric-card hero-control-card cool" id="heroCoolingCard">
                     <h5>Cooling<span class="flow-action-icon" id="heroCoolingActionIcon"></span></h5>
+                    <div class="subtext" id="coolingUnavailable" hidden>Percentage unavailable (ID 7). Check the mode and suppression settings, then re-poll.</div>
                     <div class="metric-inline-row">
                         <div class="metric-value"><span id="heroCoolingCtrl">--</span></div>
                         <div class="metric-actions">
@@ -6073,7 +6074,10 @@
             }
             updateMetric("heroDhwSet", "", dhwSetTemp, "°C", "dhwSet", "master.dhw_set_t.data");
             updateDhwModeButtons(dhwMode, dhwAction);
-            updateMetric("heroCoolingCtrl", "", coolingCtrl, "%", "coolingCtrl", "cooling.setpoint");
+            const unavailable = statuscache?.cooling?.controlAvailable === false;
+            _("#coolingStepGroup").hidden = unavailable;
+            _("#coolingUnavailable").hidden = !unavailable;
+            updateMetric("heroCoolingCtrl", "", unavailable ? null : coolingCtrl, "%", "coolingCtrl", "cooling.setpoint");
             updateCoolingModeButtons(coolingMode, coolingAction);
             updateMetric("heroVentSet", "", getVentSetpoint(), "%", "ventSet", "vent.setpoint");
             updateVentModeButtons(statuscache?.vent?.enable, statuscache?.slave?.vent_status?.vent_active);
@@ -7253,6 +7257,8 @@
         }
 
         function adjustCoolingCtrl(delta) {
+            if (statuscache?.cooling?.controlAvailable === false)
+                return;
             const currentValue = parseNumber(statuscache?.cooling?.setpoint);
             if (currentValue == null) {
                 showToast("No cooling control value available", "warning");
