@@ -3875,6 +3875,7 @@
                             <input type="checkbox" field="bypass" />
                             <span class="slider"></span>
                         </label>
+                        <div id="pendingBypass" class="subtext" hidden>Bypass will turn on when you save.</div>
                     </div>
                     <div class="param">
                         <h5>Slave application</h5>
@@ -9211,18 +9212,30 @@
                 return val;
             }
 
-            function updateBypassControl(root=document) {
-                const bypass = getStatusValueByPath("bypass");
-                if (typeof bypass !== "boolean")
-                    return;
+            let restoreBypass = false;
 
+            function restoreSettings(settings) {
+                migrateConfig(settings);
+                // Importing must not issue a live command. Preserve a safe
+                // migration until the device confirms bypass or the user edits it.
+                restoreBypass = settings.bypass;
+                Object.assign(config, settings);
+                updateUi();
+            }
+
+            function updateBypassControl(root=document) {
                 const control = _('input[type="checkbox"][field="bypass"]', root);
                 if (!control || control.disabled)
                     return;
-                // The checkbox is a live command. A later save must use the
-                // same value, including changes made through Home Assistant.
-                control.checked = bypass;
-                config.bypass = bypass;
+
+                const live = getStatusValueByPath("bypass");
+                if (live === true)
+                    restoreBypass = false;
+                _("#pendingBypass").hidden = !restoreBypass;
+                if (restoreBypass || typeof live === "boolean") {
+                    config.bypass = restoreBypass || live;
+                    control.checked = config.bypass;
+                }
             }
 
             function updateUi(root=document) {
@@ -9325,6 +9338,8 @@
                             .then(resp => {
                                 if (!resp.ok)
                                     throw new Error("HTTP " + resp.status);
+                                restoreBypass = false;
+                                _("#pendingBypass").hidden = true;
                                 config.bypass = requested;
                                 statuscache.bypass = requested;
                             })
@@ -9774,11 +9789,11 @@
                     const reader = new FileReader();
                     reader.onload = (e) => {
                         try {
-                            const restoredConfig = JSON.parse(e.target.result);
-                            migrateConfig(restoredConfig);
-                            // Update the global config object
-                            Object.assign(config, restoredConfig);
-                            updateUi();
+                            if (_('input[field="bypass"]').disabled) {
+                                showToast("Wait for the bypass change to finish.", "warning");
+                                return;
+                            }
+                            restoreSettings(JSON.parse(e.target.result));
                         } catch (error) {
                             showToast("Invalid JSON file: " + error.message, "error");
                         }

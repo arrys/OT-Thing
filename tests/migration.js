@@ -2,7 +2,8 @@ const assert = require("node:assert/strict");
 const html = require("node:fs").readFileSync("Firmware/data/index.html", "utf8");
 const source = html.match(/function migrateConfig\(settings\) \{[\s\S]*?\n            \}/)[0];
 const migrate = require("node:vm").runInNewContext("(" + source + ")");
-for (const [settings, mode, bypass] of require("./portconfig.json")) {
+const cases = require("./portconfig.json");
+for (const [settings, mode, bypass] of structuredClone(cases)) {
     const original = JSON.stringify(settings);
     for (let pass = 0; pass < 2; ++pass) {
         migrate(settings);
@@ -16,9 +17,14 @@ for (const [settings, mode, bypass] of require("./portconfig.json")) {
 const checkbox = {};
 const config = {bypass: false};
 let live = true;
-const sync = require("node:vm").runInNewContext("(" +
-    html.match(/function updateBypassControl\(root=document\) \{[\s\S]*?\n            \}/)[0] + ")",
-    {_: () => checkbox, getStatusValueByPath: () => live, config});
+const notice = {};
+const {sync, restore} = require("node:vm").runInNewContext(
+    html.slice(html.indexOf("let restoreBypass"), html.indexOf("function updateUi(root=document)")) +
+    "({sync: updateBypassControl, restore: restoreSettings})", {
+        _: selector => selector === "#pendingBypass" ? notice : checkbox,
+        getStatusValueByPath: () => live, config, migrateConfig: migrate,
+        updateUi: () => sync({})
+    });
 for (const state of [true, false, true]) {
     live = state;
     sync({});
@@ -33,3 +39,28 @@ live = false;
 sync({});
 assert.equal(config.bypass, true);
 assert.match(html, /xhr\.open\("POST", "config\?checkBypass=1"\)/);
+
+// Import on an active controller, including bypass, loopback and malformed
+// 2.59 backups. A subsequent status poll must not undo the staged bypass.
+checkbox.disabled = false;
+for (const [settings, mode, bypass] of cases) {
+    live = false;
+    restore(structuredClone(settings));
+    sync({});
+    assert.equal(config.otMode, mode);
+    assert.equal(config.bypass, bypass);
+    assert.equal(checkbox.checked, bypass);
+    assert.equal(notice.hidden, !bypass);
+}
+live = undefined;
+restore({otMode: 0});
+assert.equal(config.bypass, true);
+live = true;
+sync({});
+assert.equal(notice.hidden, true);
+live = false;
+sync({});
+assert.equal(config.bypass, false); // live changes resume after confirmation
+live = true;
+restore({otMode: 1, bypass: false});
+assert.equal(config.bypass, true); // an active bypass always wins
