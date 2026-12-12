@@ -270,6 +270,7 @@ class Presence(unittest.TestCase):
         self.targets["water"] = self.report["dhw"]["setpoint"] = 53
         self.assertEqual(self.decide("water", apply=True), "keep")
         self.assertEqual(move(person("work", 3), person("work", 7)), "away")
+        self.assertEqual(self.state["water_command"], "idle")
         self.assertEqual(self.decide("water", apply=True), 40)
         self.assertEqual(self.state["room_request"], "manual")
 
@@ -386,6 +387,41 @@ class Presence(unittest.TestCase):
             self.assertEqual(self.decide(entity, event, True), "manual")
             self.last_run = 75
             self.assertEqual(self.decide(entity, apply=True), "keep")
+
+    def test_preheat_confirmation_can_precede_both_climate_events(self):
+        self.state.update(resident="work", water_request="approach_away")
+        self.targets["water"] = self.report["dhw"]["setpoint"] = 40
+        self.assertEqual(self.decide("water", apply=True), 53)
+        self.last_run = 95
+        self.report["dhw"]["setpoint"] = 53
+        self.decide("water", apply=True)
+        self.assertEqual(self.state["water_command"], "preheated")
+        self.assertEqual(self.decide("water", self.adjustment("water", 40, 53), True), "keep")
+        self.assertEqual(self.decide("water", self.adjustment("water", 53, 40), True), "manual")
+
+    def test_mqtt_override_before_climate_update_after_preheat(self):
+        for entity, away, home in (("water", 40, 53), ("room", 16, 20)):
+            for change in (away, away + 1):
+                self.setUp()
+                self.state.update(resident="work")
+                self.state[entity + "_request"] = "approach_away"
+                data, key = ((self.report["dhw"], "setpoint") if entity == "water"
+                             else (self.report["heatercircuit"][0], "roomsetpoint"))
+                self.targets[entity] = data[key] = away
+                self.assertEqual(self.decide(entity, apply=True), home)
+                self.last_run = 94
+                self.targets[entity] = data[key] = home
+                self.decide(entity, apply=True)
+                self.assertEqual(self.state[entity + "_command"], "preheated")
+                self.assertEqual(self.decide(entity, apply=True), "keep")
+                data[key] = change  # raw MQTT arrived, HA still shows home
+                self.assertEqual(self.decide(entity, apply=True), "manual")
+                self.assertEqual(self.state[entity + "_command"], "idle")
+                self.targets[entity] = change
+                self.assertEqual(self.decide(entity, self.adjustment(entity, home, change), True), "keep")
+                self.last_run = 74
+                self.assertEqual(self.decide(entity, apply=True), "keep")
+                self.assertEqual(self.state[entity + "_request"], "manual")
 
     def test_explicit_adjustment_still_wins_during_retry(self):
         self.assertEqual(self.decide(apply=True), 20)

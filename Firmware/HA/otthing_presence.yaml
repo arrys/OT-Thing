@@ -4,8 +4,8 @@ blueprint:
   description: >-
     Follow presence for the first heating circuit and hot water. Give each
     climate an input_select with options idle, away, home, approach, approach_away, manual, failed
-    for requests, a second input_select with options idle, away, home for the
-    unconfirmed command, and an input_number from 0 to 3 with step 1.
+    for requests, a second input_select with options idle, away, home, preheated
+    for command tracking, and an input_number from 0 to 3 with step 1.
     Omit initial values so the helpers survive a restart.
     Three unconfirmed commands stop retries until the next arrival or departure.
     Preheating from the away preset lasts until arrival, withdrawal or
@@ -43,11 +43,11 @@ blueprint:
       selector:
         entity: {domain: input_select}
     room_command:
-      name: Unconfirmed room command
+      name: Room command state
       selector:
         entity: {domain: input_select}
     water_command:
-      name: Unconfirmed hot water command
+      name: Hot water command state
       selector:
         entity: {domain: input_select}
     room_attempts:
@@ -226,18 +226,18 @@ actions:
             decision: >-
               {% set current = state_attr(entity, 'temperature') %}
               {% if entity in manual_targets %}
-                {% if intent == 'adjustment' and adjustment_command in ['home', 'away']
+                {% if intent == 'adjustment' and adjustment_command in ['home', 'away', 'preheated']
                       and (trigger.to_state.context is not defined or trigger.to_state.context.user_id is none) %}
-                  {% set expected = repeat.item[adjustment_command] %}
+                  {% set expected = repeat.item.away if adjustment_command == 'away' else repeat.item.home %}
                   {% set target = trigger.to_state.attributes.temperature %}
-                  {% set rollback = sent == adjustment_command and pending in requests and
+                  {% set rollback = sent == adjustment_command and sent != 'preheated' and pending in requests and
                          waiting and target in presets and
                          trigger.from_state.attributes.temperature == expected %}
                   {{ 'keep' if target == expected or rollback else 'manual' }}
                 {% else %}
                   {{ 'manual' }}
                 {% endif %}
-              {% elif pending == 'manual' or attempts < 0 or not has_value(helper) or sent not in ['idle', 'home', 'away'] %}
+              {% elif pending == 'manual' or attempts < 0 or not has_value(helper) or sent not in ['idle', 'home', 'away', 'preheated'] %}
                 {{ 'keep' }}
               {% elif intent == 'withdraw' and pending in approaches %}
                 {{ 'away' if pending == 'approach_away' else 'idle' }}
@@ -252,12 +252,17 @@ actions:
                 {% endif %}
               {% elif intent != 'report' or pending not in requests %}
                 {{ 'keep' }}
+              {% elif pending == 'approach_away' and sent == 'preheated' and
+                      reported is number and reported != desired %}
+                {# A fresh change after confirmation is external. MQTT can
+                   reach this queue before the climate temperature changes. #}
+                {{ 'manual' }}
               {% elif (pending == 'away' and is_state(resident, 'home')) or
                       (pending == 'home' and not is_state(resident, 'home')) %}
                 {{ 'idle' }}
               {% elif pending in approaches and not approach_valid %}
                 {{ 'away' if pending == 'approach_away' and not is_state(resident, 'home') else 'idle' }}
-              {% elif not has_value(entity) or current is not number or reported is not number %}
+              {% elif sent == 'preheated' or not has_value(entity) or current is not number or reported is not number %}
                 {{ 'keep' }}
               {% elif current not in presets or reported not in presets %}
                 {{ 'idle' }}
@@ -267,7 +272,9 @@ actions:
               {% elif reported == desired %}
                 {# Report can precede the entity update. Keep its echo identifiable,
                    without issuing another command while HA catches up. #}
-                {% if sent != 'idle' and current != desired %}
+                {% if pending == 'approach_away' and sent == goal %}
+                  {{ 'confirmed' }}
+                {% elif sent != 'idle' and current != desired %}
                   {{ 'keep' }}
                 {% elif sent != 'idle' and sent != goal %}
                   {# The original reading after a GPS reversal is not an ACK. #}
@@ -279,7 +286,7 @@ actions:
                     {{ 'keep' if pending == 'approach_away' else 'idle' }}
                   {% endif %}
                 {% elif pending == 'approach_away' %}
-                  {{ 'confirmed' if sent == goal else 'keep' }}
+                  {{ 'keep' }}
                 {% else %}
                   {{ 'idle' }}
                 {% endif %}
@@ -297,9 +304,9 @@ actions:
                   target:
                     entity_id: "{{ repeat.item.command }}"
                   data:
-                    option: idle
+                    option: preheated
                 # Keep the approach for withdrawal, but stop treating subsequent
-                # changes as optimistic rollbacks once both reports agree.
+                # changes as optimistic rollbacks after the device confirms.
                 - action: input_number.set_value
                   target:
                     entity_id: "{{ repeat.item.counter }}"
@@ -326,7 +333,7 @@ actions:
                     temperature: "{{ desired }}"
             - conditions: "{{ decision not in ['keep', pending] }}"
               sequence:
-                - if: "{{ decision not in requests and sent in ['home', 'away'] }}"
+                - if: "{{ sent == 'preheated' or (decision not in requests and sent in ['home', 'away']) }}"
                   then:
                     - action: input_select.select_option
                       target:
