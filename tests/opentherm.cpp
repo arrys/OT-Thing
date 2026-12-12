@@ -1,4 +1,5 @@
 #include "otprotocol.h"
+#include "mqttavailability.h"
 #include <OpenThermDelay.h>
 #include <cassert>
 #include <cstdio>
@@ -156,6 +157,30 @@ static void rejectedStatusSend() {
     assert(tries == 2);
 }
 
+static void bypassAvailability() {
+    OTProtocol::Link appliance, room;
+    OTProtocol::Bypass bypass;
+    auto status = [&](uint32_t now) {
+        return MqttAvailability::status(appliance.connected(now, bypass.enabled()),
+                                        room.connected(now, bypass.enabled()));
+    };
+    bypass.configure(false);
+    assert(status(0) == 1);
+    appliance.received(5000);
+    room.received(5000);
+    assert(status(5001) == 7);
+    bypass.command(true);
+    assert(status(5001) == 1);
+    appliance.reset();
+    room.reset();
+    bypass.command(false);
+    assert(status(5002) == 1);
+    appliance.received(5003);
+    assert(status(10002) == 3 && status(10003) == 1);
+    appliance.received(0xfffffffeu);
+    assert(status(0) == 3);
+}
+
 static void bypassDuringSave() {
     using namespace OTProtocol;
     Bypass bypass;
@@ -303,6 +328,7 @@ int main() {
     silentOptionalProbe();
     rejectedStatusSend();
     portTiming();
+    bypassAvailability();
     bypassDuringSave();
     installedController();
     frames();

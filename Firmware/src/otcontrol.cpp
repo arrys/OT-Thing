@@ -109,7 +109,7 @@ void OTControl::OTInterface::onReceive(const char source, const unsigned long ms
     if (source)
         command.sendOtEvent(source, msg);
     rxCount++;
-    lastRx = millis();
+    link.received(millis());
 }
 
 bool OTControl::OTInterface::sendResponse(const char source, const unsigned long msg) {
@@ -133,7 +133,7 @@ bool OTControl::OTInterface::sendResponse(const char source, const unsigned long
 }
 
 bool OTControl::OTInterface::isConnected() const {
-    return rxCount != 0 && millis() - lastRx < 5000;
+    return link.connected(millis(), otcontrol.bypass.enabled());
 }
 
 void OTControl::OTInterface::writeJson(JsonObject &obj) const {
@@ -184,6 +184,8 @@ void OTControl::slavePinIrq() {
 void OTControl::setOTMode(const OTMode mode) {
     otMode = mode;
     schedule = {};
+    master.link.reset();
+    slave.link.reset();
 
     const OTProtocol::PortConfig ports{mode, bypass.enabled()};
     if (!ports.roomPower())
@@ -701,7 +703,7 @@ void OTControl::getJson(JsonObject &obj) {
     for (auto *valobj: slaveValues)
         valobj->getJson(jSlave);
 
-    const bool slaveConnected = !bypass.enabled() && masterConnected();
+    const bool slaveConnected = masterConnected();
     jSlave[F("connected")] = slaveConnected;
 
     if (OTValue::status->isSet())

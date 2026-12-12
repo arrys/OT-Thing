@@ -105,7 +105,7 @@ private:
         uint32_t rxCount;
         uint32_t timeoutCount;
         uint32_t invalidCount;
-        unsigned long lastRx; // millis
+        OTProtocol::Link link;
         unsigned long lastTx; // millis
         SemaphoreHandle_t mutex;
         bool sendRequest(const char source, const unsigned long msg);

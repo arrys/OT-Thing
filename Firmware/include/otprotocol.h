@@ -33,6 +33,22 @@ public:
     }
 };
 
+// Both JSON and MQTT use the same link lifetime. A relay change
+// invalidates recent traffic without erasing the diagnostic counters.
+class Link {
+    std::atomic<bool> seen{false};
+    std::atomic<uint32_t> lastRx{0};
+public:
+    void reset() { seen = false; }
+    void received(uint32_t now) {
+        lastRx = now;
+        seen = true;
+    }
+    bool connected(uint32_t now, bool bypass) const {
+        return !bypass && seen && now - lastRx.load() < 5000;
+    }
+};
+
 struct PortConfig {
     OTMode mode = OTMODE_MASTER_SLAVE;
     bool bypass = true;
