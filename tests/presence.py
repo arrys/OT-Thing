@@ -445,6 +445,52 @@ class Presence(unittest.TestCase):
         self.assertEqual(self.state["water_command"], "idle")
         self.assertEqual(self.decide("water", self.adjustment("water", 40, 53)), "manual")
 
+    def test_cancelled_command_expires_during_outage(self):
+        for entity, home, away in (("room", 20, 16), ("water", 53, 40)):
+            for arrival in (True, False):
+                for first in ("adjustment", "report", "expiry"):
+                    self.setUp()
+                    wanted, change = (home, away) if arrival else (away, home)
+                    self.state.update(room_request="idle", water_request="idle",
+                                      resident="home" if arrival else "work")
+                    self.state[entity + "_request"] = "home" if arrival else "away"
+                    self.state[entity + "_command"] = "away" if arrival else "home"
+                    self.state[entity + "_attempts"] = "0" if arrival else "1"
+                    self.targets[entity] = wanted
+                    self.report["slave"]["connected"] = False
+                    self.request_time = -799  # 899 seconds since cancellation
+                    event = self.adjustment(entity, wanted, change)
+                    timer = dict(id="expiry", entity_id=entity + "_request")
+                    self.assertEqual(self.decide(entity, timer), "keep")
+                    self.assertEqual(self.decide(entity, event), "keep")
+                    self.request_time = -800  # exactly 15 minutes
+                    if first == "expiry":
+                        self.assertEqual(self.decide(entity, timer, True), "idle")
+                        self.assertEqual(self.state[entity + "_command"], "idle")
+                    self.request_time = -801
+                    self.report["slave"]["connected"] = True
+                    if entity == "water":
+                        self.report["dhw"]["setpoint"] = change
+                    else:
+                        self.report["heatercircuit"][0]["roomsetpoint"] = change
+                    if first == "report":
+                        self.assertEqual(self.decide(entity, apply=True), "manual")
+                    self.targets[entity] = change
+                    self.assertEqual(self.decide(entity, event, True), "keep" if first == "report" else "manual")
+                    self.assertEqual(self.decide(entity, apply=True), "keep")
+                    self.assertEqual(self.state[entity + "_request"], "manual")
+                    self.assertEqual(self.state[entity + "_command"], "idle")
+
+    def test_expiry_only_ends_reversed_commands(self):
+        self.state.update(water_request="away", water_command="home", water_attempts="3",
+                          room_request="home", room_command="home", room_attempts="1")
+        self.request_time = -800
+        timer = dict(id="expiry", entity_id="water_request")
+        self.assertEqual(self.decide("room", timer, True), "keep")
+        self.assertEqual(self.decide("water", timer, True), "failed")
+        self.assertEqual(self.state["room_command"], "home")
+        self.assertEqual(self.state["water_command"], "idle")
+
     def test_late_success_of_last_preheat_allows_away_correction(self):
         self.state.update(water_request="away", water_command="home", water_attempts="3", resident="work")
         self.targets["water"] = self.report["dhw"]["setpoint"] = 40

@@ -92,6 +92,13 @@ triggers:
       - !input water
     attribute: temperature
     id: adjustment
+  - trigger: state
+    entity_id:
+      - !input room_request
+      - !input water_request
+    to: ['home', 'away']
+    for: "00:15:00"
+    id: expiry
   - trigger: mqtt
     topic: !input state_topic
     id: report
@@ -167,7 +174,7 @@ conditions:
           (states(room_request) not in [intent, 'manual'] or states(water_request) not in [intent, 'manual'])) or
          (intent == 'withdraw' and
           (states(room_request) in approaches or states(water_request) in approaches)) or
-         room in manual_targets or water in manual_targets or
+         intent == 'expiry' or room in manual_targets or water in manual_targets or
          (intent == 'report' and
           (states(room_request) in requests or states(water_request) in requests) and
           trigger.payload_json is defined and trigger.payload_json is mapping and
@@ -226,15 +233,17 @@ actions:
             # outstanding command can still land in either direction.
             reversing: >-
               {{ pending in ['home', 'away'] and sent in ['home', 'away'] and sent != goal }}
-            cancelling: >-
-              {{ reversing and as_timestamp(now()) - as_timestamp(states[helper].last_changed) < 900 }}
+            # Expire without waiting for MQTT. Check the same deadline on
+            # incoming events in case the timer was lost during a reload.
+            expired: >-
+              {{ reversing and as_timestamp(now()) - as_timestamp(states[helper].last_changed) >= 900 }}
             # A user service call always wins, including a change to a preset.
             # Legacy optimistic climates can revert to the other preset in
             # the retry interval after a failed command.
             decision: >-
               {% set current = state_attr(entity, 'temperature') %}
               {% if entity in manual_targets %}
-                {% if intent == 'adjustment' and adjustment_command in ['home', 'away', 'preheated']
+                {% if intent == 'adjustment' and not expired and adjustment_command in ['home', 'away', 'preheated']
                       and (trigger.to_state.context is not defined or trigger.to_state.context.user_id is none) %}
                   {% set expected = repeat.item.away if adjustment_command == 'away' else repeat.item.home %}
                   {% set target = trigger.to_state.attributes.temperature %}
@@ -247,6 +256,12 @@ actions:
                 {% endif %}
               {% elif pending == 'manual' or attempts < 0 or not has_value(helper) or sent not in ['idle', 'home', 'away', 'preheated'] %}
                 {{ 'keep' }}
+              {% elif expired and intent in ['report', 'expiry'] %}
+                {% if reported is number and reported != desired %}
+                  {{ 'manual' }}
+                {% else %}
+                  {{ 'failed' if attempts >= 3 else 'idle' }}
+                {% endif %}
               {% elif intent == 'withdraw' and pending in approaches %}
                 {{ 'away' if pending == 'approach_away' else 'idle' }}
               {% elif intent in requests %}
@@ -277,7 +292,7 @@ actions:
               {% elif pending == 'approach' and reported == repeat.item.away %}
                 {# Location may have changed while the climate was unavailable. #}
                 {{ 'approach_away' if 'approach_away' in (state_attr(helper, 'options') or []) else 'idle' }}
-              {% elif cancelling and (reported == desired or current != reported) %}
+              {% elif reversing and (reported == desired or current != reported) %}
                 {# An unchanged target or a lagging entity cannot confirm
                    a command that was issued before the reversal. #}
                 {{ 'keep' }}
@@ -304,7 +319,7 @@ actions:
                 {% endif %}
               {% elif waiting or as_timestamp(now()) - as_timestamp(states[entity].last_changed) < 10 %}
                 {{ 'keep' }}
-              {% elif cancelling and attempts >= 3 %}
+              {% elif reversing and attempts >= 3 %}
                 {# The last preheat actually succeeded. Its confirmation
                    completes that budget, so the away request can proceed. #}
                 {{ 'settled' }}
