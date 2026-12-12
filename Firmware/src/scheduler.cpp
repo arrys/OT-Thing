@@ -1,4 +1,5 @@
 #include "scheduler.h"
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -47,12 +48,16 @@ bool Scheduler::getSetpoint(double &temp, const tm &now) {
         if (best < 0)
             continue;
 
-        // A single entry can recur on multiple days. Crossing midnight
-        // alone must not undo an override of yesterday's last slot.
-        if (best == lastIdx && (back > 0 || lastDay == now.tm_yday))
+        // Identify the actual occurrence, even if bypass skipped it or
+        // the most recent slot started in the previous calendar year.
+        using namespace std::chrono;
+        const sys_days jan1{year{now.tm_year + 1900}/January/1};
+        const auto start = jan1 + days{now.tm_yday - back};
+        const int startDay = start.time_since_epoch().count();
+        if (best == lastIdx && lastDay == startDay)
             return false;
         lastIdx = best;
-        lastDay = back == 0 ? now.tm_yday : -1;
+        lastDay = startDay;
         temp = entries[best].temp;
         return true;
     }

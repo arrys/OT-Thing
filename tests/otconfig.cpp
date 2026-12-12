@@ -147,7 +147,41 @@ static void scheduleReconnection() {
     assert(schedule.acceptsRetained());
 }
 
+static void missedSchedule() {
+    JsonDocument doc;
+    assert(!deserializeJson(doc, R"({"enabled":true,"entries":[{"days":"12345","time":"08:00","temp":40}]})"));
+    Scheduler schedule;
+    schedule.setConfig(doc.as<JsonObject>());
+    tm now{};
+    now.tm_year = 124; // 2024 starts on Monday
+    now.tm_wday = 1;
+    now.tm_hour = 9;
+    double target = 0;
+    assert(schedule.getSetpoint(target, now) && target == 40);
+    target = 53;
+    now.tm_yday = 2;
+    now.tm_wday = 3;
+    now.tm_hour = 7; // bypass ended Wednesday, after Tuesday's repeated slot
+    assert(schedule.getSetpoint(target, now) && target == 40);
+    target = 53;
+    assert(!schedule.getSetpoint(target, now) && target == 53);
+    now.tm_hour = 8;
+    assert(schedule.getSetpoint(target, now) && target == 40);
+    now.tm_yday = 365;
+    now.tm_wday = 2;
+    assert(schedule.getSetpoint(target, now));
+    target = 53;
+    now.tm_year = 125;
+    now.tm_yday = 0;
+    now.tm_wday = 3;
+    now.tm_hour = 7;
+    assert(!schedule.getSetpoint(target, now) && target == 53);
+    now.tm_hour = 8;
+    assert(schedule.getSetpoint(target, now) && target == 40);
+}
+
 int main() {
+    missedSchedule();
     scheduleReconnection();
     safeSave();
     chOffTemperature();
