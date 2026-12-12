@@ -26,7 +26,18 @@ static void profileSave() {
     assert(heat && !water && target == 40 && supply == 37);
 }
 
+static void chOffTemperature() {
+    JsonDocument doc;
+    auto boiler = doc.to<JsonObject>();
+    assert(OTProtocol::chOffTemperature(boiler) == 10);
+    for (double value : {-1.0, 0.0, 10.0, 18.5, 40.0, 41.0}) {
+        boiler["chOffTemp"] = value;
+        assert(OTProtocol::chOffTemperature(boiler) == std::clamp(value, 0.0, 40.0));
+    }
+}
+
 int main() {
+    chOffTemperature();
     profileSave();
     std::ifstream input("tests/portconfig.json");
     JsonDocument cases;

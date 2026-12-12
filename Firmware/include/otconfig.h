@@ -1,9 +1,15 @@
 #pragma once
 
+#include <algorithm>
 #include <ArduinoJson.h>
 #include "otprotocol.h"
 
 namespace OTProtocol {
+// 2.59 and the settings page both use 10 degrees when this field is absent.
+inline double chOffTemperature(JsonObjectConst boiler) {
+    return std::clamp(boiler["chOffTemp"] | 10.0, 0.0, 40.0);
+}
+
 // Only 2.59 Master and Repeater configurations can omit the bypass flag.
 // A missing or malformed setting must never opt into driving either port.
 inline PortConfig readPortConfig(JsonObjectConst config) {

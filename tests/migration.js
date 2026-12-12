@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const html = require("node:fs").readFileSync("Firmware/data/index.html", "utf8");
+assert.match(html, /\bchOffTemp:\s*10,/);
 const source = html.match(/function migrateConfig\(settings\) \{[\s\S]*?\n            \}/)[0];
 const migrate = require("node:vm").runInNewContext("(" + source + ")");
 const cases = require("./portconfig.json");

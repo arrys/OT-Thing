@@ -1032,7 +1032,7 @@ void OTControl::setConfig(JsonObject &config) {
     // Keep the live percentage across settings saves. Boot starts at zero.
     if (!init)
         boilerCtrl.coolingCtrl = 0;
-    boilerConfig.chOffTemp = constrain(boiler[F("chOffTemp")] | 25.0, 0.0, 40.0);
+    boilerConfig.chOffTemp = OTProtocol::chOffTemperature(boiler);
     boilerConfig.useChOffTemp = boiler[F("useChOffTemp")] | true;
     boilerConfig.ch2AlwaysOn = boiler[F("ch2AlwaysOn")] | false;
     const OTProtocol::ApplianceProfile selected(boiler[F("applianceProfile")] | "default");
