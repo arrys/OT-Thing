@@ -190,8 +190,7 @@ void Portal::begin(bool configMode) {
 
     websrv.on(PSTR("/auth/state"), HTTP_GET, [this] (AsyncWebServerRequest *request) {
         AsyncJsonResponse *response = new AsyncJsonResponse();
-        JsonDocument doc = response->getRoot();
-        JsonObject jobj = doc.to<JsonObject>();
+        JsonObject jobj = response->getRoot().to<JsonObject>();
         bool configured = devconfig.isAuthConfigured();
         
         jobj[F("configured")] = configured;
@@ -366,8 +365,7 @@ void Portal::begin(bool configMode) {
             return;
 
         AsyncJsonResponse *response = new AsyncJsonResponse();
-        JsonDocument doc = response->getRoot();
-        JsonObject jobj = doc.to<JsonObject>();
+        JsonObject jobj = response->getRoot().to<JsonObject>();
 
         // Values as currently cached, so the caller can tell what changed.
         JsonObject jSlave = jobj[F("before")].to<JsonObject>();
