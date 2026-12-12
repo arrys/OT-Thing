@@ -109,7 +109,7 @@ bool DHWControl::sendDiscoveries(const bool en) {
     haDisc.setTemperatureStateTemplate(mqtt.getValueTemplate(Mqtt::VALTMPL_DHW, STR_STATKEY_SETPOINT));
     haDisc.setModeStateTemplate(mqtt.getValueTemplate(Mqtt::VALTMPL_DHW, STR_STATKEY_CTRLMODE));
     haDisc.setActionTemplate(mqtt.getValueTemplate(Mqtt::VALTMPL_DHW, STR_STATKEY_ACTION));
-    haDisc.setOptimistic(true);
+    haDisc.setOptimistic(false);
     haDisc.setIcon(F("mdi:water-heater"));
     haDisc.setModes(0x03);
     haDisc.setSlaveAvailability();

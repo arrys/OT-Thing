@@ -489,7 +489,8 @@ bool CHcontrol::sendDiscoveries(const bool en) {
     haDisc.setInitial(20);
     haDisc.setTemperatureStateTemplate(mqtt.getValueTemplate(Mqtt::VALTMPL_HEATING_CIRCUIT, STR_STATKEY_ROOMSETPOINT, channel));
     haDisc.setActionTemplate(mqtt.getValueTemplate(Mqtt::VALTMPL_HEATING_CIRCUIT, STR_STATKEY_ROOMACTION, channel));
-    haDisc.setOptimistic(true);
+    // The presence automation needs the device's confirmed target.
+    haDisc.setOptimistic(false);
     haDisc.setModes(0x00);
     haDisc.setSlaveAvailability();
     if (!haDisc.publish(roomSetPoint[channel].isMqttSource() && en))

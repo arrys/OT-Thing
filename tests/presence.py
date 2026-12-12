@@ -69,12 +69,14 @@ class Presence(unittest.TestCase):
                    has_value=lambda e: self.state[e] not in ("unknown", "unavailable"),
                    distance=lambda zone, p: self.km if p == "resident" else p["distance"], now=lambda: 100,
                    as_timestamp=lambda value, default=None: value if value is not None else default)
-        for key in ("intent", "manual_targets"):
+        for key in ("intent", "manual_targets", "adjustment_request"):
             ctx[key] = render(templates[key], ctx)
         return ctx
 
-    def decide(self, entity="room", trigger=None, apply=False):
+    def decide(self, entity="room", trigger=None, apply=False, queued_request=None):
         ctx = self.context(trigger or dict(id="report", payload_json=self.report))
+        if queued_request:
+            ctx["adjustment_request"] = queued_request
         if not render(config["conditions"][0]["value_template"], ctx):
             return "keep"
         inputs = dict(room_home=20, room_away=16, water_home=53, water_away=40)
@@ -145,7 +147,9 @@ class Presence(unittest.TestCase):
         self.assertEqual(self.decide(), "keep")
         self.last_run = 80
         self.report["heatercircuit"][0]["roomsetpoint"] = 20
-        self.assertEqual(self.decide(), "idle")  # Last command was confirmed.
+        self.assertEqual(self.decide(), "keep")  # Confirmation precedes the climate update.
+        self.targets["room"] = 20
+        self.assertEqual(self.decide(), "idle")  # Both now agree.
         self.report["heatercircuit"][0]["roomsetpoint"] = 16
         self.assertEqual(self.decide(apply=True), "failed")
         self.assertEqual(self.decide(), "keep")
@@ -175,6 +179,52 @@ class Presence(unittest.TestCase):
                                         ("not_home", "not_home", "approach")]:
             event = dict(id="presence", from_state=person(before, 6), to_state=person(after, 4))
             self.assertEqual(self.context(event)["intent"], expected)
+
+    def adjustment(self, entity, before, after):
+        return dict(id="adjustment", entity_id=entity,
+                    from_state=dict(state="heat", attributes=dict(temperature=before)),
+                    to_state=dict(state="heat", attributes=dict(temperature=after)))
+
+    def test_optimistic_rollback_does_not_cancel_retry(self):
+        for entity, before, after in (("room", 16, 20), ("water", 53, 40)):
+            self.setUp()
+            pending = entity + "_request"
+            self.state[pending] = "home" if entity == "room" else "away"
+            self.state["resident"] = "home" if entity == "room" else "work"
+            self.assertEqual(self.decide(entity, apply=True), after)
+            self.last_run = 95
+            self.targets[entity] = after
+            self.assertEqual(self.decide(entity, self.adjustment(entity, before, after), True), "keep")
+            self.targets[entity] = before
+            self.assertEqual(self.decide(entity, self.adjustment(entity, after, before), True), "keep")
+            self.last_run = 80
+            self.assertEqual(self.decide(entity, apply=True), after)
+            self.assertEqual(self.state[entity + "_attempts"], "2")
+
+    def test_report_before_climate_update(self):
+        self.assertEqual(self.decide(apply=True), 20)
+        self.report["heatercircuit"][0]["roomsetpoint"] = 20
+        self.assertEqual(self.decide(apply=True), "keep")
+        self.targets["room"] = 20
+        self.assertEqual(self.decide(trigger=self.adjustment("room", 16, 20), apply=True), "keep")
+        self.assertEqual(self.decide(apply=True), "idle")
+        self.assertEqual(self.state["room_request"], "idle")
+
+    def test_queued_ack_after_confirmation(self):
+        self.state.update(water_request="idle", water_attempts="1")
+        ack = self.adjustment("water", 53, 40)
+        self.assertEqual(self.decide("water", ack, queued_request="away"), "keep")
+        self.assertEqual(self.decide("water", ack), "manual")
+        self.assertEqual(self.decide("water", self.adjustment("water", 53, 49),
+                                     queued_request="away"), "manual")
+
+    def test_explicit_adjustment_still_wins_during_retry(self):
+        self.assertEqual(self.decide(apply=True), 20)
+        self.last_run = 95
+        self.assertEqual(self.decide(trigger=self.adjustment("room", 20, 19)), "manual")
+        event = self.adjustment("room", 20, 16)
+        event["to_state"]["context"] = dict(user_id="me")
+        self.assertEqual(self.decide(trigger=event), "manual")
 
     def test_failed_or_optimistic_command(self):
         self.assertEqual(self.decide(), 20)

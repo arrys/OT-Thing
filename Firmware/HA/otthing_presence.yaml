@@ -90,6 +90,14 @@ variables:
   room_request: !input room_request
   water_request: !input water_request
   requests: ['home', 'away', 'approach']
+  # Capture the pending request before this run waits in the automation queue.
+  # An earlier MQTT run may finish it before the climate update is processed.
+  adjustment_request: >-
+    {% if trigger.id == 'adjustment' %}
+      {{ states(room_request if trigger.entity_id == room else water_request) }}
+    {% else %}
+      {{ none }}
+    {% endif %}
   # Ignore tracker startup and recovery. Position-only updates can indicate approach.
   intent: >-
     {% if trigger.id == 'presence' %}
@@ -189,14 +197,24 @@ actions:
               {% else %}
                 {{ false }}
               {% endif %}
-            # Only an adjustment to our own outstanding target can be an echo.
             # A user service call always wins, including a change to a preset.
+            # Legacy optimistic climates can revert to the other preset in
+            # the retry interval after a failed command.
             decision: >-
               {% set current = state_attr(entity, 'temperature') %}
               {% if entity in manual_targets %}
-                {% set echo = intent == 'adjustment' and pending in requests and
-                              attempts > 0 and trigger.to_state.attributes.temperature == desired %}
-                {{ 'keep' if echo else 'manual' }}
+                {% if intent == 'adjustment' and adjustment_request in requests and attempts > 0
+                      and pending in [adjustment_request, 'idle']
+                      and (trigger.to_state.context is not defined or trigger.to_state.context.user_id is none) %}
+                  {% set expected = repeat.item.away if adjustment_request == 'away' else repeat.item.home %}
+                  {% set target = trigger.to_state.attributes.temperature %}
+                  {% set rollback = pending == adjustment_request and target in presets and
+                         trigger.from_state.attributes.temperature == expected and
+                         as_timestamp(now()) - as_timestamp(states[repeat.item.counter].last_changed) < 15 %}
+                  {{ 'keep' if target == expected or rollback else 'manual' }}
+                {% else %}
+                  {{ 'manual' }}
+                {% endif %}
               {% elif pending == 'manual' or attempts < 0 or not has_value(helper) %}
                 {{ 'keep' }}
               {% elif intent == 'withdraw' and pending == 'approach' %}
@@ -216,8 +234,12 @@ actions:
                 {{ 'idle' }}
               {% elif not has_value(entity) or current is not number or reported is not number %}
                 {{ 'keep' }}
-              {% elif current not in presets or reported not in presets or reported == desired %}
+              {% elif current not in presets or reported not in presets %}
                 {{ 'idle' }}
+              {% elif reported == desired %}
+                {# Report can precede the entity update. Keep its echo identifiable,
+                   without issuing another command while HA catches up. #}
+                {{ 'keep' if attempts > 0 and current != desired else 'idle' }}
               {% elif as_timestamp(now()) - as_timestamp(states[entity].last_changed) < 10 or
                       (attempts > 0 and as_timestamp(now()) - as_timestamp(states[repeat.item.counter].last_changed) < 15) %}
                 {{ 'keep' }}
