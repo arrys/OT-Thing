@@ -915,7 +915,7 @@ bool OTValueSlaveConfigMember::hasCh(const uint8_t ch) const {
 }
 
 bool OTValueSlaveConfigMember::hasCooling() const {
-    return reportsCooling() || otcontrol.isCoolingForced();
+    return otcontrol.profile().hasCooling(reportsCooling());
 }
 
 bool OTValueSlaveConfigMember::sendDiscovery() {

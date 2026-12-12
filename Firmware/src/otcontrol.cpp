@@ -755,8 +755,8 @@ void OTControl::getJson(JsonObject &obj) {
     }
 
     JsonObject appliance = obj[F("appliance")].to<JsonObject>();
-    appliance[F("profile")] = isCoolingForced() ? "blw-mono-awhp-11-tr" : "default";
-    appliance[F("coolingForced")] = isCoolingForced();
+    appliance[F("profile")] = profile().name();
+    appliance[F("coolingForced")] = profile().forceCooling;
     appliance[F("coolingSupported")] = OTValue::slaveConfig->hasCooling();
     // A capability report describes the appliance's current advertised support,
     // independently of the selected profile and actual compressor activity.
@@ -923,10 +923,6 @@ void OTControl::setCoolingMode(const bool on) {
     boilerCtrl.coolOn = on;
 }
 
-bool OTControl::isCoolingForced() const {
-    return boilerConfig.profile == decltype(boilerConfig)::PROFILE_BLW_MONO_AWHP_11_TR;
-}
-
 bool OTControl::repollCapabilities(JsonObject response) {
     if (bypass || !isMaster())
         return false;
@@ -979,19 +975,9 @@ void OTControl::setConfig(JsonObject &config) {
         yield();
     }
 
-    // Firmware 2.59 stored the room-unit port separately and used mode 0
-    // for bypass. The removed loopback test mode must not drive a live bus.
-    const int savedMode = config[F("otMode")] | static_cast<int>(OTMODE_MASTER_SLAVE);
-    OTMode mode = OTMODE_MASTER_SLAVE;
-    bool bp = config[F("bypass")] | false;
-    if (savedMode == OTMODE_MASTER) {
-        const bool legacySlave = !config[F("bypass")].is<bool>() && (config[F("enableSlave")] | false);
-        mode = legacySlave ? OTMODE_MASTER_SLAVE : OTMODE_MASTER;
-    } else if (savedMode == OTMODE_REPEATER) {
-        mode = OTMODE_REPEATER;
-    } else if (savedMode != OTMODE_MASTER_SLAVE) {
-        bp = true;
-    }
+    const auto [mode, bp] = OTProtocol::portConfig(
+        config[F("otMode")] | static_cast<int>(OTMODE_MASTER_SLAVE),
+        config[F("bypass")].is<bool>(), config[F("bypass")] | false, config[F("enableSlave")] | false);
 
     std::vector<OpenThermMessageID> suppressed;
     JsonArray suppressedIds = config[F("suppressedMessages")].as<JsonArray>();
@@ -1037,13 +1023,9 @@ void OTControl::setConfig(JsonObject &config) {
     boilerConfig.chOffTemp = constrain(boiler[F("chOffTemp")] | 25.0, 0.0, 40.0);
     boilerConfig.useChOffTemp = boiler[F("useChOffTemp")] | true;
     boilerConfig.ch2AlwaysOn = boiler[F("ch2AlwaysOn")] | false;
-    // Unknown or missing profile IDs use normal appliance capability detection.
-    const String profileId = boiler[F("applianceProfile")] | "default";
-    const auto profile = profileId == "blw-mono-awhp-11-tr"
-        ? decltype(boilerConfig)::PROFILE_BLW_MONO_AWHP_11_TR
-        : decltype(boilerConfig)::PROFILE_DEFAULT;
-    if (profile != boilerConfig.profile) {
-        boilerConfig.profile = profile;
+    const OTProtocol::ApplianceProfile selected(boiler[F("applianceProfile")] | "default");
+    if (selected.forceCooling != profile().forceCooling) {
+        boilerConfig.profile = selected;
         discFlag = false;
         setCoolingCtrlSetpoint.force();
     }

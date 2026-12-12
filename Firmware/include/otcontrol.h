@@ -53,11 +53,9 @@ private:
     bool sendStatus();
     bool sendControls();
     void pollExtra();
-    enum OTMode: int8_t {
-        OTMODE_MASTER = 1,
-        OTMODE_REPEATER = 2,
-        OTMODE_MASTER_SLAVE = 3
-    } otMode;
+    using OTMode = OTProtocol::OTMode;
+    using enum OTProtocol::OTMode;
+    OTMode otMode;
     void setOTMode(const OTMode mode);
     enum SlaveApplication: uint8_t {
         SLAVEAPP_HEATCOOL = 0,
@@ -71,7 +69,7 @@ private:
     struct {
         bool otc;
         double chOffTemp;
-        enum ApplianceProfile { PROFILE_DEFAULT, PROFILE_BLW_MONO_AWHP_11_TR } profile {PROFILE_DEFAULT};
+        OTProtocol::ApplianceProfile profile;
         bool ch2AlwaysOn;
         bool useChOffTemp;
     } boilerConfig;
@@ -145,7 +143,7 @@ public:
     // re-read /status rather than expect a fresh value in the same call.
     bool repollCapabilities(JsonObject response);
     // Profiles override effective capabilities without changing appliance reports.
-    bool isCoolingForced() const;
+    const OTProtocol::ApplianceProfile &profile() const { return boilerConfig.profile; }
     bool sendDiscovery();
     bool sendCapDiscoveries();
     void forceFlowCalc(const uint8_t channel);

@@ -1,11 +1,44 @@
 #pragma once
 
 #include <OpenThermFrame.h>
+#include <string_view>
 
 namespace OTProtocol {
 using Frame = OpenThermFrame;
 using Type = OpenThermMessageType;
 using ID = OpenThermMessageID;
+
+enum OTMode : int8_t {
+    OTMODE_MASTER = 1,
+    OTMODE_REPEATER = 2,
+    OTMODE_MASTER_SLAVE = 3
+};
+
+struct PortConfig {
+    OTMode mode;
+    bool bypass;
+};
+
+// 2.59 used mode 0 for bypass and a separate room port flag. Retired
+// loopback mode and unrecognized configurations must stay in bypass.
+constexpr PortConfig portConfig(int mode, bool hasBypass, bool bypass, bool enableSlave) {
+    switch (mode) {
+        case OTMODE_MASTER:
+            return {!hasBypass && enableSlave ? OTMODE_MASTER_SLAVE : OTMODE_MASTER, bypass};
+        case OTMODE_REPEATER: return {OTMODE_REPEATER, bypass};
+        case OTMODE_MASTER_SLAVE: return {OTMODE_MASTER_SLAVE, bypass};
+        default: return {OTMODE_MASTER_SLAVE, true};
+    }
+}
+
+struct ApplianceProfile {
+    static constexpr const char *blw = "blw-mono-awhp-11-tr";
+    bool forceCooling = false;
+
+    constexpr explicit ApplianceProfile(std::string_view name = "default") : forceCooling(name == blw) {}
+    constexpr const char *name() const { return forceCooling ? blw : "default"; }
+    constexpr bool hasCooling(bool reported) const { return reported || forceCooling; }
+};
 
 // Keep status and due controls ahead of optional reads. Even when a status
 // times out after the next deadline, give other requests a turn.

@@ -142,9 +142,38 @@ static void rejectedStatusSend() {
     assert(tries == 2);
 }
 
+static void installedController() {
+    using namespace OTProtocol;
+    // 2.59 master with and without a room unit. A modern bypass field takes precedence.
+    assert(portConfig(1, false, false, false).mode == OTMODE_MASTER);
+    assert(portConfig(1, false, false, true).mode == OTMODE_MASTER_SLAVE);
+    assert(portConfig(1, true, false, true).mode == OTMODE_MASTER);
+    assert(portConfig(2, false, false, true).mode == OTMODE_REPEATER);
+    assert(portConfig(3, true, true, false).bypass);
+    assert(portConfig(0, false, false, false).bypass);
+    assert(portConfig(4, false, false, false).bypass);
+
+    // BLW Mono + AWHP 11 TR, member 11, DHW present, cooling bit clear.
+    const uint16_t config = 0x090b;
+    const bool reported = config & (1u << 10);
+    const ApplianceProfile blw("blw-mono-awhp-11-tr");
+    assert(!ApplianceProfile().hasCooling(reported));
+    assert(!ApplianceProfile("unknown").hasCooling(reported));
+    assert(ApplianceProfile().hasCooling(true));
+    assert(blw.hasCooling(reported) && !reported);
+    const auto status = [&](bool requested) {
+        return Frame::buildSetBoilerStatusRequest(true, true, requested && blw.hasCooling(reported));
+    };
+    assert((status(false) & 0xffff) == 0x0300); // profile alone never requests cooling
+    assert((status(true) & 0xffff) == 0x0700);
+    assert(Frame::matches(Frame::buildRequest(READ_DATA, SConfigSMemberIDcode),
+                          Frame::buildResponse(READ_ACK, SConfigSMemberIDcode, config)));
+}
+
 int main() {
     silentOptionalProbe();
     rejectedStatusSend();
+    installedController();
     frames();
     conversations();
     roomUnit();
