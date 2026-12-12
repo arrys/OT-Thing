@@ -11,6 +11,7 @@ blueprint:
     Preheating from the away preset lasts until arrival, withdrawal or
     15 minutes. After cancellation, keep watching for a delayed preheat
     response for up to 15 minutes and restore the away preset if it arrives.
+    Also track outstanding commands across rapid departures and returns.
     A user command or an unsolicited target change holds that climate.
     To resume, restore a preset and select idle on its helper.
   input:
@@ -221,11 +222,12 @@ actions:
             waiting: >-
               {{ attempts > 0 and
                  as_timestamp(now()) - as_timestamp(states[repeat.item.counter].last_changed) < 15 }}
-            # A cancelled preheat may still land after the 15-second retry
-            # interval. Keep its identity for at most one approach window.
+            # A real arrival/departure resets the retry counter, but the
+            # outstanding command can still land in either direction.
+            reversing: >-
+              {{ pending in ['home', 'away'] and sent in ['home', 'away'] and sent != goal }}
             cancelling: >-
-              {{ pending == 'away' and sent == 'home' and attempts > 0 and
-                 as_timestamp(now()) - as_timestamp(states[helper].last_changed) < 900 }}
+              {{ reversing and as_timestamp(now()) - as_timestamp(states[helper].last_changed) < 900 }}
             # A user service call always wins, including a change to a preset.
             # Legacy optimistic climates can revert to the other preset in
             # the retry interval after a failed command.
@@ -276,8 +278,8 @@ actions:
                 {# Location may have changed while the climate was unavailable. #}
                 {{ 'approach_away' if 'approach_away' in (state_attr(helper, 'options') or []) else 'idle' }}
               {% elif cancelling and (reported == desired or current != reported) %}
-                {# Neither an unchanged away target nor a lagging HA entity
-                   proves the earlier home request has finished. #}
+                {# An unchanged target or a lagging entity cannot confirm
+                   a command that was issued before the reversal. #}
                 {{ 'keep' }}
               {% elif reported == desired %}
                 {# Report can precede the entity update. Keep its echo identifiable,

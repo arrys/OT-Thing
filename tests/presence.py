@@ -359,6 +359,47 @@ class Presence(unittest.TestCase):
         self.assertEqual(self.decide("water", event, True), "manual")
         self.assertEqual(self.state["water_command"], "idle")
 
+    def test_return_before_previous_command_arrives(self):
+        for entity, home, away in (("room", 20, 16), ("water", 53, 40)):
+            for start, other, wanted, late in (("home", "work", home, away),
+                                                ("work", "home", away, home)):
+                for mqtt_first in (True, False):
+                    self.setUp()
+                    self.state.update(room_request="idle", water_request="idle", resident=start)
+                    data, key = ((self.report["dhw"], "setpoint") if entity == "water"
+                                 else (self.report["heatercircuit"][0], "roomsetpoint"))
+                    self.targets[entity] = data[key] = wanted
+
+                    def move(before, after):
+                        self.state["resident"] = after
+                        event = dict(id="presence", from_state=person(before), to_state=person(after))
+                        self.decide(entity, event, apply=True)
+
+                    move(start, other)
+                    self.assertEqual(self.decide(entity, apply=True), late)
+                    self.last_run = 96
+                    move(other, start)
+                    self.assertEqual(self.state[entity + "_attempts"], "0")
+                    # An unchanged report must not erase the in-flight command.
+                    self.assertEqual(self.decide(entity, apply=True), "keep")
+                    self.assertNotEqual(self.state[entity + "_command"], "idle")
+                    event = self.adjustment(entity, wanted, late)
+                    explicit = self.adjustment(entity, wanted, late)
+                    explicit["to_state"]["context"] = dict(user_id="me")
+                    self.assertEqual(self.decide(entity, explicit), "manual")
+                    if mqtt_first:
+                        data[key] = late
+                        self.assertEqual(self.decide(entity, apply=True), "keep")
+                    self.targets[entity] = late
+                    self.assertEqual(self.decide(entity, event, apply=True), "keep")
+                    if not mqtt_first:
+                        self.assertEqual(self.decide(entity, apply=True), "keep")
+                    data[key] = late
+                    self.assertEqual(self.decide(entity, apply=True), wanted)
+                    self.assertEqual(self.state[entity + "_attempts"], "1")
+                    self.targets[entity] = data[key] = wanted
+                    self.assertEqual(self.decide(entity, apply=True), "idle")
+
     def test_late_preheat_after_cancellation_and_retry_interval(self):
         for entity, away, home in (("water", 40, 53), ("room", 16, 20)):
             for mqtt_first in (True, False):
