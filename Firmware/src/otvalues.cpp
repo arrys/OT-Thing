@@ -272,20 +272,13 @@ void OTValue::setTexhaustAsFloat(const bool asFloat) {
 }
 
 bool OTValue::process() {
-    if (!enabled || (interval == -1))
+    if (!enabled || !poll.due(millis(), interval, isSet()))
         return false;
 
-    if (isSet() && (interval == 0))
-        return false;
-
-    if ((lastTransfer > 0) && ((millis() - lastTransfer) / 1000 < interval))
-        return false;
-
-    // Ordinary reads have no payload. Indexed reads and status exchanges build their own.
-    const auto request = OpenTherm::buildRequest(OpenThermMessageType::READ_DATA, id);
+    const auto request = OpenTherm::buildRequest(OpenThermMessageType::READ_DATA, id, readPayload());
     if (!otcontrol.sendRequest('T', request))
         return false;
-    lastTransfer = millis();
+    poll.sent(millis());
     return true;
 }
 
@@ -564,7 +557,7 @@ uint16_t OTValue::getValue() {
 
 void OTValue::init(const bool enabled) {
     this->enabled = enabled;
-    lastTransfer = 0;
+    poll = {};
     numSet = 0;
     setFlag = false;
 }
@@ -1182,13 +1175,8 @@ void BrandInfo::init(const bool enabled) {
     buf[0] = 0;
 }
 
-bool BrandInfo::process() {
-    if (isSet() || !enabled)
-        return false;
-
-    unsigned long req = OpenTherm::buildRequest(OpenThermMessageType::READ_DATA, id, strlen(buf) << 8);
-    otcontrol.sendRequest('T', req);
-    return true;
+uint16_t BrandInfo::readPayload() const {
+    return strlen(buf) << 8;
 }
 
 void BrandInfo::setValue(const OpenThermMessageType ty, const uint16_t val) {
@@ -1198,6 +1186,7 @@ void BrandInfo::setValue(const OpenThermMessageType ty, const uint16_t val) {
     numSet++;
 
     if (ty == OpenThermMessageType::READ_ACK) {
+        poll = {}; // next character is a new request
         value = val;
         if (strlen(buf) >= sizeof(buf) - 1) {
             setFlag = true;

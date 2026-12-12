@@ -90,7 +90,61 @@ static void roomUnit() {
     assert(OTProtocol::readResult(true, true) == READ_ACK);
 }
 
+static void silentOptionalProbe() {
+    // Every transaction takes longer than the 800 ms status period.
+    // ID 74 never replies. Other values and heating must still get turns.
+    OTProtocol::MasterSchedule schedule;
+    OTProtocol::ReadSchedule vent;
+    unsigned status = 0, heating = 0, probes = 0, other = 0;
+    for (unsigned slot = 0; slot < 60; ++slot) {
+        const uint32_t now = 1000 + slot * 1000;
+        schedule.run(now, 2, [&] {
+            ++status;
+            return true;
+        }, [&] {
+            if (slot % 10 != 1)
+                return false;
+            ++heating;
+            return true;
+        }, [&](unsigned index) {
+            if (index == 1) {
+                ++other;
+                return true;
+            }
+            if (!vent.due(now, 0, false))
+                return false;
+            ++probes;
+            vent.sent(now);
+            return true;
+        });
+    }
+    assert(status == 30 && heating == 6 && other == 12 && probes == 3);
+    assert(vent.due(120000, 0, false)); // recover after cooldown
+    assert(!vent.due(120000, 0, true));
+    assert(!vent.due(120000, -1, false));
+    vent = {}; // explicit capability refresh
+    assert(vent.due(0, 0, false));
+    vent.sent(0xfffffff0);
+    assert(!vent.due(0, 30, true));
+    assert(vent.due(30000, 30, true));
+}
+
+static void rejectedStatusSend() {
+    OTProtocol::MasterSchedule schedule;
+    unsigned tries = 0;
+    auto status = [&] { return ++tries == 2; };
+    auto idle = [] { return false; };
+    auto noPoll = [](unsigned) { return false; };
+    assert(!schedule.run(800, 1, status, idle, noPoll));
+    assert(schedule.run(801, 1, status, idle, noPoll));
+    assert(!schedule.run(802, 1, status, idle, noPoll));
+    assert(!schedule.run(1600, 1, status, idle, noPoll));
+    assert(tries == 2);
+}
+
 int main() {
+    silentOptionalProbe();
+    rejectedStatusSend();
     frames();
     conversations();
     roomUnit();

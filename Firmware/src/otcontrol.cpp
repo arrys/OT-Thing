@@ -142,13 +142,9 @@ void OTControl::OTInterface::writeJson(JsonObject &obj) const {
 }
 
 OTControl::OTControl():
-        lastBoilerStatus(0),
         otMode(OTMODE_MASTER_SLAVE),
         slaveApp(SLAVEAPP_HEATCOOL),
         chcontrol{CHcontrol(0), CHcontrol(1)},
-        setBoilerRequest{OTWRSetBoilerTemp(0), OTWRSetBoilerTemp(1)},
-        setRoomTemp{OTWRSetRoomTemp(0), OTWRSetRoomTemp(1)},
-        setRoomSetPoint{OTWRSetRoomSetPoint(0), OTWRSetRoomSetPoint(1)},
         master(GPIO_OTMASTER_IN, GPIO_OTMASTER_OUT, false),
         slave(GPIO_OTSLAVE_IN, GPIO_OTSLAVE_OUT, true) {
 }
@@ -187,6 +183,7 @@ void OTControl::slavePinIrq() {
 
 void OTControl::setOTMode(const OTMode mode) {
     otMode = mode;
+    schedule = {};
 
     // set bypass relay
     digitalWrite(GPIO_BYPASS_RELAY, !bypass);
@@ -267,6 +264,7 @@ void OTControl::loop() {
     hwYield();
 
     const bool newFlame = getFlame();
+    const bool updatePI = static_cast<int32_t>(millis() - nextPiCtrl) >= 0;
     if (newFlame != FlameStats::currentFlame)
         flameStats.flameChange(newFlame);
 
@@ -275,7 +273,7 @@ void OTControl::loop() {
             continue;
         bool force = chcontrol[ch].loop();
 
-        if (millis() > nextPiCtrl) {
+        if (updatePI) {
             chcontrol[ch].loopRoomComp();
             chcontrol[ch].loopReturnLimit();
             force = true;
@@ -289,7 +287,7 @@ void OTControl::loop() {
     }
     FlameStats::currentFlame = newFlame;
 
-    if (millis() > nextPiCtrl)
+    if (updatePI)
         nextPiCtrl = millis() + PI_INTERVAL * 1000;
 
     if (OTValue::slaveConfig->hasDHW())
@@ -300,141 +298,99 @@ void OTControl::loop() {
 
     flameStats.loop();
 
+    if (!isMaster())
+        return;
     SemMaster sem(10);
     if (!sem)
         return;
 
-    if (isMaster()) {
-        if (setProdVersion) {
-            setProdVersion.send(0x0100);
-            return;
-        }
+    if (!schedule.run(millis(), NUM_SLAVE_VALUES,
+            [this] { return sendStatus(); },
+            [this] { return sendControls(); },
+            [](unsigned slot) { return slaveValues[slot]->process(); }))
+        pollExtra();
+}
 
-        if (setOTVersion) {
-            setOTVersion.send(OpenTherm::fixed88(4.2));
-            return;
-        }
+bool OTControl::sendStatus() {
+    if (slaveApp == SLAVEAPP_VENT)
+        return sendRequest('T', OpenTherm::buildRequest(OpenThermMessageType::READ_DATA,
+                           StatusVentilationHeatRecovery, ventCtrl.getMasterStatus()));
+    if (slaveApp != SLAVEAPP_HEATCOOL)
+        return false;
+    return sendRequest('T', OpenTherm::buildSetBoilerStatusRequest(
+        chcontrol[0].getChOn(), dhwControl.getOn(),
+        boilerCtrl.coolOn && OTValue::slaveConfig->hasCooling(), boilerConfig.otc,
+        chcontrol[1].getChOn() || boilerConfig.ch2AlwaysOn, boilerCtrl.summerMode,
+        boilerCtrl.dhwBlocking, statusReqOvl));
+}
 
-        if (setMasterConfigMember) {
-            setMasterConfigMember.send((0<<8) | masterMemberId);
-            return;
-        }
+bool OTControl::sendControls() {
+    if (setMasterConfigMember)
+        return setMasterConfigMember.send(masterMemberId);
 
-        for (int ch=0; ch<NUM_HEATCIRCUITS; ch++) {
-            if (!OTValue::slaveConfig->hasCh(ch))
+    auto *config = OTValue::slaveConfig;
+    if (slaveApp == SLAVEAPP_HEATCOOL) {
+        // Obtain the capability word before dependent controls at startup.
+        if (config->process())
+            return true;
+        for (unsigned ch = 0; ch < NUM_HEATCIRCUITS; ++ch) {
+            if (!config->hasCh(ch) || !setBoilerRequest[ch])
                 continue;
-
-            double temp;
-            if (setRoomTemp[ch] && roomTemp[ch].get(temp)) {
-                setRoomTemp[ch].sendFloat(temp);
-                return;
-            }
-            if (setRoomSetPoint[ch] && roomSetPoint[ch].get(temp)) {
-                setRoomSetPoint[ch].sendFloat(temp);
-                return;
-            }
+            auto &circuit = chcontrol[ch];
+            const bool off = !circuit.getChOn() && !circuit.masterOverrideTempActive()
+                             && boilerConfig.useChOffTemp;
+            return setBoilerRequest[ch].sendFloat(off ? boilerConfig.chOffTemp : circuit.getFlow());
         }
-
-        static int iSlaveVal = 0;
-        if (slaveValues[iSlaveVal]->process())
-            return;
-
-        if (slaveApp == SLAVEAPP_HEATCOOL) {
-            for (int ch=0; ch<NUM_HEATCIRCUITS; ch++) {
-                if (!OTValue::slaveConfig->hasCh(ch))
-                    continue;
-                if (setBoilerRequest[ch]) {
-                    double flow = chcontrol[ch].getFlow();
-                    if (!chcontrol[ch].getChOn() && !chcontrol[ch].masterOverrideTempActive() && boilerConfig.useChOffTemp)
-                        flow = boilerConfig.chOffTemp;
-
-                    setBoilerRequest[ch].sendFloat(flow);
-                    return;
-                }
-            }
-
-            if (OTValue::slaveConfig->hasDHW() && dhwControl.setDhwRequest && !noDhwSet) {
-                double tmp = dhwControl.getTemp();
-                dhwControl.setDhwRequest.sendFloat(tmp);
-                return;
-            }
-
-            if (OTValue::slaveConfig->hasCooling() && setCoolingCtrlSetpoint) {
-                setCoolingCtrlSetpoint.sendFloat(boilerCtrl.coolingCtrl);
-                return;
-            }
-
-            if (!outsideTemp.isOtSource() && setOutsideTemp) {
-                double t;
-                if (outsideTemp.get(t)) {
-                    setOutsideTemp.sendFloat(t);
-                    return;
-                }
-            }
-
-            if (setMaxModulation) {
-                setMaxModulation.sendFloat(boilerCtrl.maxModulation);
-                return;
-            }
-
-            if (setMaxCh) {
-                double maxCh = chcontrol[0].getFlowMax();
-                if (OTValue::slaveConfig->hasCh(1) && (chcontrol[1].getFlowMax() > maxCh))
-                    maxCh = chcontrol[1].getFlowMax();
-                setMaxCh.sendFloat(maxCh);
-                return;
-            }
-
-            if (millis() > lastBoilerStatus + 800) {
-                unsigned long req = OpenTherm::buildSetBoilerStatusRequest(
-                    chcontrol[0].getChOn(),
-                    dhwControl.getOn(),
-                    boilerCtrl.coolOn && OTValue::slaveConfig->hasCooling(),
-                    boilerConfig.otc,
-                    chcontrol[1].getChOn() || boilerConfig.ch2AlwaysOn,
-                    boilerCtrl.summerMode,
-                    boilerCtrl.dhwBlocking, statusReqOvl);
-                // Only consume the poll slot if the frame was actually accepted,
-                // otherwise a dropped request costs a full 800ms cycle.
-                if (sendRequest('T', req))
-                    lastBoilerStatus = millis();
-                return;
-            }
+        if (config->hasDHW() && !noDhwSet && dhwControl.setDhwRequest)
+            return dhwControl.setDhwRequest.sendFloat(dhwControl.getTemp());
+        if (config->hasCooling() && setCoolingCtrlSetpoint)
+            return setCoolingCtrlSetpoint.sendFloat(boilerCtrl.coolingCtrl);
+        if (setMaxModulation)
+            return setMaxModulation.sendFloat(boilerCtrl.maxModulation);
+        if (setMaxCh) {
+            double limit = chcontrol[0].getFlowMax();
+            if (config->hasCh(1) && chcontrol[1].getFlowMax() > limit)
+                limit = chcontrol[1].getFlowMax();
+            return setMaxCh.sendFloat(limit);
         }
+        double t;
+        if (!outsideTemp.isOtSource() && setOutsideTemp && outsideTemp.get(t))
+            return setOutsideTemp.sendFloat(t);
+    } else if (slaveApp == SLAVEAPP_VENT && ventCtrl.setVentSetpointRequest) {
+        return ventCtrl.setVentSetpointRequest.send(ventCtrl.getSetpoint());
+    }
 
-        if (slaveApp == SLAVEAPP_VENT) {
-            if (ventCtrl.loop())
-                return;
-        }
+    if (setProdVersion)
+        return setProdVersion.send(0x0100);
+    if (setOTVersion)
+        return setOTVersion.send(OpenTherm::fixed88(4.2));
 
-        iSlaveVal = (iSlaveVal + 1) % ((sizeof(slaveValues) / sizeof(slaveValues[0])));
+    for (unsigned ch = 0; ch < NUM_HEATCIRCUITS; ++ch) {
+        if (!config->hasCh(ch))
+            continue;
+        double temp;
+        if (setRoomTemp[ch] && roomTemp[ch].get(temp))
+            return setRoomTemp[ch].sendFloat(temp);
+        if (setRoomSetPoint[ch] && roomSetPoint[ch].get(temp))
+            return setRoomSetPoint[ch].sendFloat(temp);
+    }
+    return false;
+}
 
-        if (id_scan < 256) {
-            OTValue *val = OTValue::getSlaveValue(static_cast<OpenThermMessageID>(id_scan));
-            if (val == nullptr)
-                val = OTValue::getMasterValue(static_cast<OpenThermMessageID>(id_scan));
-            while ((val != nullptr) && (id_scan < 256)) {
-                id_scan++;
-                val = OTValue::getSlaveValue(static_cast<OpenThermMessageID>(id_scan));
-                if (val == nullptr)
-                    val = OTValue::getMasterValue(static_cast<OpenThermMessageID>(id_scan));
-            }
-            if (id_scan < 256) {
-                uint32_t req = OpenTherm::buildRequest(OpenThermMessageType::READ, static_cast<OpenThermMessageID>(id_scan), 0);
-                sendRequest('T', req);
-                id_scan++;
-                return;
-            }
-        }
-
-        if (extraIterator != extraValues.end()) {
-            uint32_t req = OpenTherm::buildRequest(OpenThermMessageType::READ, extraIterator->first, 0);
-            sendRequest('T', req);
-            ++extraIterator;
+void OTControl::pollExtra() {
+    while (id_scan < 256) {
+        const auto id = static_cast<ID>(id_scan);
+        if (!OTValue::getSlaveValue(id) && !OTValue::getMasterValue(id)) {
+            if (sendRequest('T', OpenTherm::buildRequest(OpenThermMessageType::READ_DATA, id)))
+                ++id_scan;
             return;
         }
-        else
-            extraIterator = extraValues.begin();
+        ++id_scan;
+    }
+    if (extraIterator == extraValues.end()) {
+        extraIterator = extraValues.begin();
+    } else if (sendRequest('T', OpenTherm::buildRequest(OpenThermMessageType::READ_DATA, extraIterator->first))) {
+        ++extraIterator;
     }
 }
 

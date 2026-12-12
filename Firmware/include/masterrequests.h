@@ -1,79 +1,18 @@
 #pragma once
 
-#include <Arduino.h>
-#include <OpenTherm.h>
+#include <OpenThermFrame.h>
 
 class OTWriteRequest {
-private:
-    uint32_t nextMillis {0};
-    uint16_t interval;
-protected:
-    OpenThermMessageID id;
+    const OpenThermMessageID id;
+    const uint32_t intervalMs;
+    uint32_t lastSent = 0;
+    bool forced = true;
 public:
-    OTWriteRequest(OpenThermMessageID id, uint16_t intervalS);
-    void send(const uint16_t data);
-    void sendFloat(const double f);
-    void force();
-    operator bool();
-};
+    constexpr OTWriteRequest(OpenThermMessageID id, uint16_t seconds)
+        : id(id), intervalMs(seconds * 1000u) {}
 
-class OTWRSetDhw: public OTWriteRequest {
-public:
-    OTWRSetDhw();
-};
-
-class OTWRSetBoilerTemp: public OTWriteRequest {
-public:
-    OTWRSetBoilerTemp(const uint8_t ch);
-    void sendFloat(const double f);
-};
-
-class OTWRMasterConfigMember: public OTWriteRequest {
-public:
-    OTWRMasterConfigMember();
-};
-
-class OTWRSetVentSetpoint: public OTWriteRequest {
-public:
-    OTWRSetVentSetpoint();
-};
-
-class OTWRSetRoomTemp: public OTWriteRequest {
-public:
-    OTWRSetRoomTemp(const uint8_t ch);
-};
-
-class OTWRSetRoomSetPoint: public OTWriteRequest {
-public:
-    OTWRSetRoomSetPoint(const uint8_t ch);
-};
-
-class OTWRSetOutsideTemp: public OTWriteRequest {
-public:
-    OTWRSetOutsideTemp();
-};
-
-class OTWRSetMaxModulation: public OTWriteRequest {
-public:
-    OTWRSetMaxModulation();
-};
-
-class OTWRProdVersion: public OTWriteRequest {
-public:
-    OTWRProdVersion();
-};
-
-class OTWRSetOTVersion: public OTWriteRequest {
-public:
-    OTWRSetOTVersion();
-};
-
-class OTWRSetMaxCh: public OTWriteRequest {
-public:
-    OTWRSetMaxCh();
-};
-
-class OTWRSetCoolingCtrl: public OTWriteRequest {
-public:
-    OTWRSetCoolingCtrl();
+    bool send(uint16_t data);
+    bool sendFloat(double value);
+    void force() { forced = true; }
+    explicit operator bool() const;
 };

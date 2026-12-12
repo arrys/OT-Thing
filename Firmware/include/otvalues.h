@@ -2,6 +2,7 @@
 
 #include <ArduinoJson.h>
 #include <OpenTherm.h>
+#include "otprotocol.h"
 #include "HADiscLocal.h"
 
 
@@ -116,7 +117,7 @@ ID	Msg	Name
 
 class OTValue {
 private:
-    unsigned long lastTransfer {0};
+    virtual uint16_t readPayload() const { return 0; }
     const int interval;
     virtual void getValue(JsonVariant var) const = 0;
 protected:
@@ -125,6 +126,7 @@ protected:
     PGM_P getName() const;
     Mqtt::ValueTemplateType getValueTemplateType() const;
     void setAvailability();
+    OTProtocol::ReadSchedule poll;
     bool stepNumSet(const bool inc);
     String makeEntityId(PGM_P field);
     const OpenThermMessageID id;
@@ -139,7 +141,7 @@ protected:
 public:
     OTValue(const OpenThermMessageID id, const int interval, PGM_P haName = nullptr);
     virtual ~OTValue() = default;
-    virtual bool process();
+    bool process();
     OpenThermMessageID getId() const;
     virtual void setValue(const OpenThermMessageType ty, const uint16_t val);
     void setMsgResult(const OpenThermMessageType ty);
@@ -566,7 +568,7 @@ private:
 public:
     BrandInfo(const OpenThermMessageID id, const char *name);
     void init(const bool enabled) override;
-    bool process() override;
+    uint16_t readPayload() const override;
     void setValue(const OpenThermMessageType ty, const uint16_t val) override;
 };
 

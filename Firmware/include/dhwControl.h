@@ -20,7 +20,7 @@ private:
     } ctrlSource {SOURCE_AUTO};
     Sensor::Source lastSetpointSrc {Sensor::SOURCE_NA};
 public:
-    OTWRSetDhw setDhwRequest;
+    OTWriteRequest setDhwRequest{OpenThermMessageID::TdhwSet, 30};
     void loop();
     void setConfig(JsonObject &obj);
     bool getOn() const;

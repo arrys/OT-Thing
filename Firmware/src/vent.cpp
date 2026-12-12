@@ -50,23 +50,6 @@ bool VentControl::sendCapDiscoveries() {
     return true;
 }
 
-bool VentControl::loop() {
-    if (setVentSetpointRequest) {
-        setVentSetpointRequest.send(setpoint);
-        return true;
-    }
-
-    if (millis() > lastVentStatus + 800) {
-        lastVentStatus = millis();
-        uint16_t data = getMasterStatus();
-        unsigned long req = OpenTherm::buildRequest(OpenThermMessageType::READ_DATA, OpenThermMessageID::StatusVentilationHeatRecovery, data);
-        otcontrol.sendRequest('T', req);
-        return true;
-    }
-    
-    return false;
-}
-
 void VentControl::setVentSetpoint(const uint8_t v) {
     setpoint = v;
     setVentSetpointRequest.force();

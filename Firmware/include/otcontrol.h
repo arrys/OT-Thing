@@ -49,7 +49,10 @@ private:
     bool isMaster() const;
     bool hasSlave() const;
     void sendResponse(const unsigned long msg, const char source = 0);
-    unsigned long lastBoilerStatus;
+    OTProtocol::MasterSchedule schedule;
+    bool sendStatus();
+    bool sendControls();
+    void pollExtra();
     enum OTMode: int8_t {
         OTMODE_MASTER = 1,
         OTMODE_REPEATER = 2,
@@ -83,16 +86,17 @@ private:
     bool discFlag {true};
     OTProtocol::Exchange exchange;
     uint16_t id_scan {256};
-    OTWRSetBoilerTemp setBoilerRequest[NUM_HEATCIRCUITS];
-    OTWRMasterConfigMember setMasterConfigMember;
-    OTWRSetRoomTemp setRoomTemp[NUM_HEATCIRCUITS];
-    OTWRSetRoomSetPoint setRoomSetPoint[NUM_HEATCIRCUITS];
-    OTWRSetOutsideTemp setOutsideTemp;
-    OTWRSetMaxModulation setMaxModulation;
-    OTWRProdVersion setProdVersion;
-    OTWRSetOTVersion setOTVersion;
-    OTWRSetMaxCh setMaxCh;
-    OTWRSetCoolingCtrl setCoolingCtrlSetpoint;
+    using ID = OpenThermMessageID;
+    OTWriteRequest setBoilerRequest[NUM_HEATCIRCUITS]{{ID::TSet, 10}, {ID::TsetCH2, 10}};
+    OTWriteRequest setRoomTemp[NUM_HEATCIRCUITS]{{ID::Tr, 60}, {ID::TrCH2, 60}};
+    OTWriteRequest setRoomSetPoint[NUM_HEATCIRCUITS]{{ID::TrSet, 60}, {ID::TrSetCH2, 60}};
+    OTWriteRequest setMasterConfigMember{ID::MConfigMMemberIDcode, 180};
+    OTWriteRequest setOutsideTemp{ID::Toutside, 60};
+    OTWriteRequest setMaxModulation{ID::MaxRelModLevelSetting, 180};
+    OTWriteRequest setProdVersion{ID::MasterVersion, 180};
+    OTWriteRequest setOTVersion{ID::OpenThermVersionMaster, 180};
+    OTWriteRequest setMaxCh{ID::MaxTSet, 180};
+    OTWriteRequest setCoolingCtrlSetpoint{ID::CoolingControl, 10};
     uint8_t masterMemberId;
     struct OTInterface {
         OTInterface(const uint8_t inPin, const uint8_t outPin, const bool isSlave);

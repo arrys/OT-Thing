@@ -7,6 +7,51 @@ using Frame = OpenThermFrame;
 using Type = OpenThermMessageType;
 using ID = OpenThermMessageID;
 
+// Keep status and due controls ahead of optional reads. Even when a status
+// times out after the next deadline, give other requests a turn.
+class MasterSchedule {
+    uint32_t lastStatus = 0;
+    bool yieldStatus = false;
+    unsigned cursor = 0;
+public:
+    template<class StatusFn, class ControlFn, class PollFn>
+    bool run(uint32_t now, unsigned count, StatusFn status, ControlFn control, PollFn poll) {
+        if (!yieldStatus && now - lastStatus >= 800 && status()) {
+            lastStatus = now;
+            yieldStatus = true;
+            return true;
+        }
+        yieldStatus = false;
+        if (control())
+            return true;
+        const unsigned slot = cursor;
+        cursor = (cursor + 1) % count;
+        return poll(slot);
+    }
+};
+
+// One-shot probes can be silent on appliances without that feature.
+// Limit retries per probe, then allow recovery without a reboot.
+class ReadSchedule {
+    uint32_t lastSent = 0;
+    uint8_t attempts = 0;
+public:
+    bool due(uint32_t now, int interval, bool available) const {
+        if (interval < 0 || (interval == 0 && available))
+            return false;
+        if (!attempts)
+            return true;
+        const uint32_t delayMs = interval ? interval * 1000u : (attempts < 3 ? 1000u : 60000u);
+        return now - lastSent >= delayMs;
+    }
+
+    void sent(uint32_t now) {
+        lastSent = now;
+        if (attempts < 3)
+            ++attempts;
+    }
+};
+
 // At most one conversation may be outstanding on the boiler bus.
 class Exchange {
     uint32_t request = 0;

@@ -5,15 +5,14 @@
 
 class VentControl {
 private:
-bool ventEnable;
+    bool ventEnable;
     bool openBypass;
     bool autoBypass;
     bool freeVentEnable;
     uint8_t setpoint;
-    unsigned long lastVentStatus {0};
 public:
-    OTWRSetVentSetpoint setVentSetpointRequest;
-    bool loop();
+    OTWriteRequest setVentSetpointRequest{OpenThermMessageID::Vset, 60};
+
     void setConfig(JsonObject &config);
     void getJson(JsonObject &obj) const;
     bool sendDiscoveries(const bool en);
