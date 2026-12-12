@@ -256,9 +256,7 @@ bool Mqtt::setValue(const String &key, const String &value, const bool viaHttp, 
 
     case TOPIC_DHWSETTEMP: {
         const auto temp = MqttCommands::hotWater.parse(payload);
-        if (!temp)
-            return false;
-        if (retained && !otcontrol.dhwControl.acceptsRetainedTarget())
+        if (!temp || !otcontrol.dhwControl.acceptTarget(retained))
             return false;
         otcontrol.dhwControl.setSetpoint(*temp, lastSrc);
         break;
@@ -315,9 +313,7 @@ bool Mqtt::setValue(const String &key, const String &value, const bool viaHttp, 
     case TOPIC_ROOMSETPOINT2: {
         const uint8_t ch = (uint8_t) (etop - TOPIC_ROOMSETPOINT1);
         const auto temp = MqttCommands::roomTarget.parse(payload);
-        if (!temp)
-            return false;
-        if (retained && !otcontrol.acceptsRetainedRoomTarget(ch))
+        if (!temp || !otcontrol.acceptRoomTarget(ch, retained))
             return false;
         roomSetPoint[ch].set(*temp, Sensor::SOURCE_MQTT, lastSrc);
         otcontrol.forceFlowCalc(ch);

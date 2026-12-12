@@ -168,7 +168,7 @@ public:
     bool masterConnected() const;
     bool slaveConnected() const;
     void setOtValue(OTValue *otval, const OpenThermMessageType mt, const uint16_t data);
-    bool acceptsRetainedRoomTarget(uint8_t ch) const { return chcontrol[ch].acceptsRetainedTarget(); }
+    bool acceptRoomTarget(uint8_t ch, bool retained) { return chcontrol[ch].acceptTarget(retained); }
     void startScanIds();
 };
 

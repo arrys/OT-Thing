@@ -35,5 +35,7 @@ public:
     void setSetpointRU(const double temp);
     double getSetpointRU() const;
     bool sendDiscoveries(const bool en);
-    bool acceptsRetainedTarget() const { return schedule.acceptsRetained(); }
+    bool acceptTarget(bool retained) {
+        return ctrlSource != SOURCE_ROOMUNIT && schedule.acceptTarget(retained);
+    }
 };

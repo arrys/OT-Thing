@@ -201,7 +201,9 @@ The device subscribes to control topics under `otthing/<device-id>/<key>/set`; `
 The web API also publishes changes to the corresponding MQTT `/set` topics. Most settings are retained and can be replayed after reconnecting. Turbo commands, bypass changes and cooling percentages are published without retention.
 
 With a local room or DHW schedule enabled, a manual target holds until the
-next scheduled change. That circuit ignores retained target replays, including
+next scheduled change, even if entered before the clock synchronizes.
+After bypass the latest missed switch point applies once, including repeats
+of the same entry on a later day. Scheduled circuits ignore retained target replays, including
 at boot. Live MQTT and dashboard commands still apply. Empty or disabled
 schedules allow retained targets to be restored.
 

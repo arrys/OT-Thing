@@ -23,15 +23,15 @@ void Scheduler::setConfig(JsonObject obj) {
         next.push_back(entry);
     }
     const bool enabled = (obj["enabled"] | false) && !next.empty();
-    if (active != enabled || entries != next) {
+    if (active() != enabled || entries != next) {
         entries.swap(next);
-        active = enabled;
         lastIdx = -1;
+        state = enabled ? State::WaitingForClock : State::Disabled;
     }
 }
 
 bool Scheduler::getSetpoint(double &temp, const tm &now) {
-    if (!active)
+    if (!active())
         return false;
 
     // Include last week's occurrence before today's first switch point.
@@ -58,6 +58,8 @@ bool Scheduler::getSetpoint(double &temp, const tm &now) {
             return false;
         lastIdx = best;
         lastDay = startDay;
+        if (state.exchange(State::Running) == State::Overridden)
+            return false;
         temp = entries[best].temp;
         return true;
     }

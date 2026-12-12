@@ -90,7 +90,9 @@ public:
     bool sendDiscoveries(const bool en);
     void setFlowTemp(const double temp, const Sensor::Source src);
     void flameChange(const bool newFlame);
-    bool acceptsRetainedTarget() const { return schedule.acceptsRetained(); }
+    bool acceptTarget(bool retained) {
+        return roomSetPoint[channel].isMqttSource() && schedule.acceptTarget(retained);
+    }
     bool masterOverrideTempActive() const;
     double flowMin;
     ChannelOverride<bool> ovrdOn;

@@ -119,9 +119,9 @@ static void scheduleReconnection() {
     assert(!deserializeJson(doc, R"({"enabled":true,"entries":[{"days":"12345","time":"08:00","temp":40}]})"));
     auto config = doc.as<JsonObject>();
     Scheduler schedule;
-    assert(schedule.acceptsRetained());
+    assert(schedule.acceptTarget(true));
     schedule.setConfig(config);
-    assert(!schedule.acceptsRetained());
+    assert(!schedule.acceptTarget(true));
     tm now{};
     now.tm_yday = 50;
     now.tm_wday = 1;
@@ -130,7 +130,7 @@ static void scheduleReconnection() {
     assert(schedule.getSetpoint(target, now) && target == 40);
     target = 53; // live override
     schedule.setConfig(config); // profile save
-    assert(!schedule.acceptsRetained());
+    assert(!schedule.acceptTarget(true));
     assert(!schedule.getSetpoint(target, now) && target == 53);
     ++now.tm_yday;
     ++now.tm_wday;
@@ -140,11 +140,11 @@ static void scheduleReconnection() {
     assert(schedule.getSetpoint(target, now) && target == 40);
     config["enabled"] = false;
     schedule.setConfig(config);
-    assert(schedule.acceptsRetained() && !schedule.getSetpoint(target, now));
+    assert(schedule.acceptTarget(true) && !schedule.getSetpoint(target, now));
     config["enabled"] = true;
     config["entries"].clear();
     schedule.setConfig(config);
-    assert(schedule.acceptsRetained());
+    assert(schedule.acceptTarget(true));
 }
 
 static void missedSchedule() {
@@ -180,7 +180,38 @@ static void missedSchedule() {
     assert(schedule.getSetpoint(target, now) && target == 40);
 }
 
+static void earlyOverride() {
+    JsonDocument doc;
+    assert(!deserializeJson(doc, R"({"enabled":true,"entries":[{"days":"12345","time":"08:00","temp":40},
+        {"days":"12345","time":"12:00","temp":50}]})"));
+    auto config = doc.as<JsonObject>();
+    tm now{};
+    now.tm_year = 124;
+    now.tm_wday = 1;
+    now.tm_hour = 9;
+    for (double manual : {19.0, 53.0}) {
+        Scheduler schedule;
+        schedule.setConfig(config);
+        assert(!schedule.acceptTarget(true)); // retained commands never establish the hold
+        assert(schedule.acceptTarget(false));
+        double target = manual;
+        schedule.setConfig(config); // a profile save shouldn't lose it either
+        assert(!schedule.getSetpoint(target, now) && target == manual);
+        assert(!schedule.getSetpoint(target, now) && target == manual);
+        assert(schedule.acceptTarget(false));
+        now.tm_hour = 12;
+        assert(schedule.getSetpoint(target, now) && target == 50);
+        now.tm_hour = 9;
+    }
+    Scheduler normal;
+    normal.setConfig(config);
+    assert(!normal.acceptTarget(true));
+    double target = 0;
+    assert(normal.getSetpoint(target, now) && target == 40);
+}
+
 int main() {
+    earlyOverride();
     missedSchedule();
     scheduleReconnection();
     safeSave();
