@@ -111,6 +111,7 @@ class Presence(unittest.TestCase):
                     return option
                 else:
                     self.fail(action["action"])
+            break  # HA choose executes only the first matching branch.
         return "keep"
 
     def test_manual_preset_during_pending_command(self):
@@ -283,6 +284,31 @@ class Presence(unittest.TestCase):
         self.assertEqual(self.decide("water", ack), "manual")
         self.assertEqual(self.decide("water", self.adjustment("water", 53, 49),
                                      queued_request="away"), "manual")
+
+    def test_external_preset_after_confirmed_preheat_is_manual(self):
+        for entity, away, home in (("room", 16, 20), ("water", 40, 53)):
+            self.setUp()
+            self.state.update(resident="work")
+            self.state[entity + "_request"] = "approach_away"
+            def report(value):
+                self.targets[entity] = value
+                if entity == "room":
+                    self.report["heatercircuit"][0]["roomsetpoint"] = value
+                else:
+                    self.report["dhw"]["setpoint"] = value
+
+            report(away)
+            self.assertEqual(self.decide(entity, apply=True), home)
+            self.last_run = 94
+            report(home)
+            self.decide(entity, apply=True)
+            self.assertEqual(self.state[entity + "_attempts"], "0")
+            self.assertEqual(self.state[entity + "_request"], "approach_away")
+            report(away)
+            event = self.adjustment(entity, home, away)  # No HA user ID.
+            self.assertEqual(self.decide(entity, event, True), "manual")
+            self.last_run = 75
+            self.assertEqual(self.decide(entity, apply=True), "keep")
 
     def test_explicit_adjustment_still_wins_during_retry(self):
         self.assertEqual(self.decide(apply=True), 20)

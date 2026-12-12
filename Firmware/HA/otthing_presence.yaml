@@ -7,8 +7,8 @@ blueprint:
     and a separate input_number from 0 to 3 with step 1 and no initial value.
     Three unconfirmed commands stop retries until the next arrival or departure.
     Preheating from the away preset lasts until arrival, withdrawal or
-    15 minutes. A cancelled approach restores the away request. A user command or an unsolicited target change
-    holds that climate.
+    15 minutes. A cancelled approach restores the away request.
+    A user command or an unsolicited target change holds that climate.
     To resume, restore a preset and select idle on its helper.
   input:
     resident:
@@ -249,7 +249,13 @@ actions:
               {% elif reported == desired %}
                 {# Report can precede the entity update. Keep its echo identifiable,
                    without issuing another command while HA catches up. #}
-                {{ 'keep' if pending == 'approach_away' or (attempts > 0 and current != desired) else 'idle' }}
+                {% if attempts > 0 and current != desired %}
+                  {{ 'keep' }}
+                {% elif pending == 'approach_away' %}
+                  {{ 'confirmed' if attempts > 0 else 'keep' }}
+                {% else %}
+                  {{ 'idle' }}
+                {% endif %}
               {% elif as_timestamp(now()) - as_timestamp(states[entity].last_changed) < 10 or
                       (attempts > 0 and as_timestamp(now()) - as_timestamp(states[repeat.item.counter].last_changed) < 15) %}
                 {{ 'keep' }}
@@ -259,6 +265,15 @@ actions:
                 {{ 'send' }}
               {% endif %}
         - choose:
+            - conditions: "{{ decision == 'confirmed' }}"
+              sequence:
+                # Keep the approach for withdrawal, but stop treating subsequent
+                # changes as optimistic rollbacks once both reports agree.
+                - action: input_number.set_value
+                  target:
+                    entity_id: "{{ repeat.item.counter }}"
+                  data:
+                    value: 0
             - conditions: "{{ decision == 'send' }}"
               sequence:
                 # Record the attempt first, including failed service calls.
