@@ -37,7 +37,8 @@ class Presence(unittest.TestCase):
     def setUp(self):
         self.state = {"resident": "home", "room_request": "home", "water_request": "idle",
                       "room": "heat", "water": "heat",
-                      "room_attempts": "0.0", "water_attempts": "0.0"}
+                      "room_attempts": "0.0", "water_attempts": "0.0",
+                      "room_command": "idle", "water_command": "idle"}
         self.targets = {"room": 16, "water": 53}
         self.report = {"slave": {"connected": True}, "heatercircuit": [{"roomsetpoint": 16}],
                        "dhw": {"setpoint": 53}}
@@ -65,20 +66,21 @@ class Presence(unittest.TestCase):
         ctx = dict(trigger=trigger, tracker="gps", resident="resident",
                    approaches=templates["approaches"], room="room", water="water", room_request="room_request",
                    water_request="water_request", requests=templates["requests"],
+                   room_command="room_command", water_command="water_command",
                    states=States(), state_attr=lambda e, attr: self.source if attr == 'source' else
                    self.options if attr == "options" else self.targets[e],
                    is_state=lambda e, val: self.state[e] == val,
                    has_value=lambda e: self.state[e] not in ("unknown", "unavailable"),
                    distance=lambda zone, p: self.km if p == "resident" else p["distance"], now=lambda: 100,
                    as_timestamp=lambda value, default=None: value if value is not None else default)
-        for key in ("intent", "manual_targets", "adjustment_request"):
+        for key in ("intent", "manual_targets", "adjustment_command"):
             ctx[key] = render(templates[key], ctx)
         return ctx
 
-    def decide(self, entity="room", trigger=None, apply=False, queued_request=None):
+    def decide(self, entity="room", trigger=None, apply=False, queued_command=None):
         ctx = self.context(trigger or dict(id="report", payload_json=self.report))
-        if queued_request:
-            ctx["adjustment_request"] = queued_request
+        if queued_command:
+            ctx["adjustment_command"] = queued_command
         if not render(config["conditions"][0]["value_template"], ctx):
             return "keep"
         inputs = dict(room_home=20, room_away=16, water_home=53, water_away=40)
@@ -108,7 +110,9 @@ class Presence(unittest.TestCase):
                     option = render(action["data"]["option"], ctx)
                     if apply:
                         self.state[target] = option
-                    return option
+                    if target == item["helper"]:
+                        return option
+                    self.assertEqual(target, item["command"])
                 else:
                     self.fail(action["action"])
             break  # HA choose executes only the first matching branch.
@@ -280,10 +284,34 @@ class Presence(unittest.TestCase):
     def test_queued_ack_after_confirmation(self):
         self.state.update(water_request="idle", water_attempts="1")
         ack = self.adjustment("water", 53, 40)
-        self.assertEqual(self.decide("water", ack, queued_request="away"), "keep")
+        self.assertEqual(self.decide("water", ack, queued_command="away"), "keep")
         self.assertEqual(self.decide("water", ack), "manual")
         self.assertEqual(self.decide("water", self.adjustment("water", 53, 49),
-                                     queued_request="away"), "manual")
+                                     queued_command="away"), "manual")
+
+    def test_late_command_after_goal_changes(self):
+        self.state.update(resident="work", water_request="away")
+        self.assertEqual(self.decide("water", apply=True), 40)
+        approach = dict(id="presence", from_state=person("work", 6), to_state=person("work", 3))
+        self.assertEqual(self.decide("water", approach, True), "approach_away")
+        self.assertEqual(self.state["water_command"], "away")
+        self.assertEqual(self.decide("water", self.adjustment("water", 53, 40), True), "keep")
+        self.assertEqual(self.state["water_request"], "approach_away")
+        self.targets["water"] = self.report["dhw"]["setpoint"] = 40
+        self.assertEqual(self.decide("water", apply=True), 53)
+        self.assertEqual(self.state["water_command"], "home")
+        withdraw = dict(id="presence", from_state=person("work", 3), to_state=person("work", 6))
+        self.assertEqual(self.decide("water", withdraw, True), "away")
+        self.assertEqual(self.decide("water", self.adjustment("water", 40, 53), True), "keep")
+        self.assertEqual(self.state["water_request"], "away")
+        event = self.adjustment("water", 40, 53)
+        event["to_state"]["context"] = dict(user_id="me")
+        self.assertEqual(self.decide("water", event, True), "manual")
+        self.assertEqual(self.state["water_command"], "idle")
+
+    def test_missing_command_helper_stops_sends(self):
+        self.state["room_command"] = "unavailable"
+        self.assertEqual(self.decide(), "keep")
 
     def test_external_preset_after_confirmed_preheat_is_manual(self):
         for entity, away, home in (("room", 16, 20), ("water", 40, 53)):
@@ -360,7 +388,7 @@ class Presence(unittest.TestCase):
                      to_state=dict(state="heat", attributes=dict(temperature=40)))
         self.assertEqual(self.decide("water", event), "manual")
         self.assertEqual(self.decide("room", event), "keep")
-        self.state.update(water_request="away", water_attempts="1.0")
+        self.state.update(water_request="away", water_attempts="1.0", water_command="away")
         self.assertEqual(self.decide("water", event), "keep")
         self.state["water_request"] = "idle"
         event["from_state"]["state"] = "unavailable"
