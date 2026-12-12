@@ -71,6 +71,8 @@ private:
         double chOffTemp;
         bool ch2AlwaysOn;
         bool useChOffTemp;
+        SavedSetting<uint8_t> modulation;
+        SavedSetting<bool> summer, blockDhw;
     } boilerConfig;
     struct {
         uint8_t maxModulation;

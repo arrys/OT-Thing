@@ -2,6 +2,7 @@
 
 #include "ArduinoJson.h"
 #include "heatingcurve.h"
+#include "savedsetting.h"
 #include "sensors.h"
 #include "HADiscLocal.h"
 #include "scheduler.h"
@@ -22,6 +23,9 @@ private:
     bool getChActive() const;
     bool getCurrentFlow(double &d) const;
     const uint8_t channel;
+    SavedSetting<HADiscovery::ClimateMode> savedMode, savedRoomMode;
+    SavedSetting<double> savedFlow, savedMin;
+    SavedSetting<bool> savedOverrideFlow, savedOverrideOn;
     struct Config {
         double roomSet; // default room set point
         double flow; // default flow temperature 
@@ -31,7 +35,6 @@ private:
             double offset;
         } roomSuspend;
         struct {
-            bool enabled;
             double p; // Kp K/K
             double i; // Ki 1/h
             double boost; // Kb K/K

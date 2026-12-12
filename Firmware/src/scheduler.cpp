@@ -1,7 +1,7 @@
 #include "scheduler.h"
 
 void Scheduler::setConfig(JsonObject obj) {
-    entries.clear();
+    std::vector<SchedulerEntry> next;
     
     JsonArray schArr = obj[F("entries")].as<JsonArray>();
     for (JsonObject schObj : schArr) {
@@ -22,10 +22,14 @@ void Scheduler::setConfig(JsonObject obj) {
         int minutes = atoi(timeStr.substring(3, 5).c_str()); // get minutes
         entry.time = hours * 60 + minutes;
 
-        entries.push_back(entry);
+        next.push_back(entry);
     }
-    active = obj[F("enabled")] | false;
-    lastIdx = -1;
+    const bool enabled = obj[F("enabled")] | false;
+    if (active != enabled || entries != next) {
+        entries.swap(next);
+        active = enabled;
+        lastIdx = -1;
+    }
 }
 
 int8_t Scheduler::getCurrentIdx() const {

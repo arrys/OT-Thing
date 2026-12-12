@@ -1,12 +1,15 @@
 #pragma once
 #include <ArduinoJson.h>
 #include "scheduler.h"
+#include "savedsetting.h"
 #include "masterrequests.h"
 #include "sensors.h"
 
 class DHWControl {
 private:
     Scheduler schedule;
+    SavedSetting<bool> savedOn;
+    SavedSetting<double> savedSetpoint;
     bool on;
     bool onRU;
     double setpoint;

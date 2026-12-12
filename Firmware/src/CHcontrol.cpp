@@ -19,13 +19,13 @@ void CHcontrol::setConfig(JsonObject &obj, const bool init) {
     curve.setConfig(obj);
 
     bool chOn = obj[F("chOn")];
-    mode = chOn ? HADiscovery::MODE_AUTO : HADiscovery::MODE_OFF;
+    savedMode.apply(mode, chOn ? HADiscovery::MODE_AUTO : HADiscovery::MODE_OFF);
 
     config.roomSet = obj[F("roomsetpoint")][F("temp")] | 21.0; // default room set point
     config.flow = obj[F("flow")] | 35;
 
     JsonObject rc = obj[F("roomComp")];
-    config.roomComp.enabled = rc[F("enabled")] | false;
+    const bool compensate = rc[F("enabled")] | false;
     config.roomComp.p = rc[F("p")] | 0.0;
     config.roomComp.i = rc[F("i")] | 0.0;
     config.roomComp.boost = rc[F("boost")] | 3.0;
@@ -41,18 +41,19 @@ void CHcontrol::setConfig(JsonObject &obj, const bool init) {
     config.outsideSuspend.hysteresis = os[FPSTR(STR_CONFKEY_HYSTERESIS)] | 0.2;
     config.outsideSuspend.offset = os[F("offset")] | 0.0;
 
-    flowTemp = config.flow;
-    flowMin = obj[F("flowMin")] | 20;
+    if (savedFlow.apply(flowTemp, config.flow))
+        lastFlowTempSrc = Sensor::SOURCE_NA;
+    savedMin.apply(flowMin, obj[F("flowMin")] | 20.0);
 
-    ovrdTemp.active = obj[F("overrideFlow")] | false;
-    ovrdOn.active = obj[F("overrideOn")] | false;
+    savedOverrideFlow.apply(ovrdTemp.active, obj[F("overrideFlow")] | false);
+    savedOverrideOn.apply(ovrdOn.active, obj[F("overrideOn")] | false);
     if (!init) {
         ovrdTemp.value = flowTemp;
         ovrdOn.value = chOn;
     }
 
     // Disabling room compensation keeps the circuit in heating mode.
-    roomComp.mode = config.roomComp.enabled ? HADiscovery::MODE_AUTO : HADiscovery::MODE_HEAT;
+    savedRoomMode.apply(roomComp.mode, compensate ? HADiscovery::MODE_AUTO : HADiscovery::MODE_HEAT);
     if (config.roomComp.i == 0)
         roomComp.integState = 0;
     
@@ -298,9 +299,6 @@ void CHcontrol::flameChange(const bool newFlame) {
 void CHcontrol::setRoomComp(const HADiscovery::ClimateMode mode) {
     const bool oldEnabled = roomCompEnabled();
     roomComp.mode = mode;
-    // Mirror into the config struct so the settings checkbox reflects a mode
-    // changed over MQTT/HA instead of silently disagreeing with it.
-    config.roomComp.enabled = roomCompEnabled();
     if (oldEnabled != roomCompEnabled()) {
         roomComp.integState = 0;
         roomComp.deltaT = 0;

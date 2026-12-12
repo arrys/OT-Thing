@@ -1024,11 +1024,11 @@ void OTControl::setConfig(JsonObject &config) {
     JsonObject boiler = config[F("boiler")];
     dhwControl.setConfig(boiler);
 
-    boilerCtrl.maxModulation = constrain(boiler[F("maxModulation")] | 100, 0, 100);
+    boilerConfig.modulation.apply(boilerCtrl.maxModulation, constrain(boiler[F("maxModulation")] | 100, 0, 100));
     statusReqOvl = boiler[F("statusReq")] | 0x0000;
     boilerConfig.otc = boiler[F("otc")] | false;
-    boilerCtrl.summerMode = boiler[F("summerMode")] | false;
-    boilerCtrl.dhwBlocking = boiler[F("dhwBlocking")] | false;
+    boilerConfig.summer.apply(boilerCtrl.summerMode, boiler[F("summerMode")] | false);
+    boilerConfig.blockDhw.apply(boilerCtrl.dhwBlocking, boiler[F("dhwBlocking")] | false);
     // Keep the live percentage across settings saves. Boot starts at zero.
     if (!init)
         boilerCtrl.coolingCtrl = 0;

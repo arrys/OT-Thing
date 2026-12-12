@@ -12,12 +12,14 @@ void DHWControl::loop() {
 }
 
 void DHWControl::setConfig(JsonObject &obj) {
-    on = obj[F("dhwOn")];
-    setpoint = obj[F("dhwTemperature")] | 45;
+    savedOn.apply(on, obj[F("dhwOn")] | false);
+    if (savedSetpoint.apply(setpoint, obj[F("dhwTemperature")] | 45.0)) {
+        lastSetpointSrc = Sensor::SOURCE_NA;
+        setpointRUReadback = setpoint;
+        setDhwRequest.force();
+    }
     ctrlSource = (CtrlSource) (obj[F("dhwCtrlSource")] | SOURCE_AUTO);
     schedule.setConfig(obj[F("dhwSchedule")]);
-    setpointRUReadback = setpoint; // in order to force roomunit to send setpoint
-    setDhwRequest.force();
 }
 
 bool DHWControl::getOn() const {

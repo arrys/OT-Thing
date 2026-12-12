@@ -10,6 +10,7 @@ private:
         uint8_t days;
         uint16_t time; // minutes after midnight
         double temp;
+        bool operator==(const SchedulerEntry &) const = default;
     };
     std::vector<SchedulerEntry> entries;
     int8_t lastIdx { -1 };

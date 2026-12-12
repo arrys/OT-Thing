@@ -126,6 +126,11 @@ bool Mqtt::connected() {
 }
 
 void Mqtt::setConfig(const MqttConfig conf) {
+    // Refresh discovery without reconnecting and replaying retained
+    // heating/DHW targets when only appliance settings changed.
+    discFlag = false;
+    if (configSet && config == conf)
+        return;
     lastConTry = millis() - 8000;
     MqttAvailability::disconnect(cli, statusTopic.c_str());
     config = conf;

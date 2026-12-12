@@ -10,6 +10,7 @@ struct MqttConfig {
     String user;
     String pass;
     uint16_t keepAlive;
+    bool operator==(const MqttConfig &) const = default;
 };
 
 class Mqtt {
