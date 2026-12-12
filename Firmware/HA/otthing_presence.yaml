@@ -217,6 +217,9 @@ actions:
               {% else %}
                 {{ false }}
               {% endif %}
+            waiting: >-
+              {{ attempts > 0 and
+                 as_timestamp(now()) - as_timestamp(states[repeat.item.counter].last_changed) < 15 }}
             # A user service call always wins, including a change to a preset.
             # Legacy optimistic climates can revert to the other preset in
             # the retry interval after a failed command.
@@ -228,9 +231,8 @@ actions:
                   {% set expected = repeat.item[adjustment_command] %}
                   {% set target = trigger.to_state.attributes.temperature %}
                   {% set rollback = sent == adjustment_command and pending in requests and
-                         attempts > 0 and target in presets and
-                         trigger.from_state.attributes.temperature == expected and
-                         as_timestamp(now()) - as_timestamp(states[repeat.item.counter].last_changed) < 15 %}
+                         waiting and target in presets and
+                         trigger.from_state.attributes.temperature == expected %}
                   {{ 'keep' if target == expected or rollback else 'manual' }}
                 {% else %}
                   {{ 'manual' }}
@@ -267,16 +269,24 @@ actions:
                    without issuing another command while HA catches up. #}
                 {% if sent != 'idle' and current != desired %}
                   {{ 'keep' }}
+                {% elif sent != 'idle' and sent != goal %}
+                  {# The original reading after a GPS reversal is not an ACK. #}
+                  {% if waiting %}
+                    {{ 'keep' }}
+                  {% elif attempts >= 3 %}
+                    {{ 'failed' }}
+                  {% else %}
+                    {{ 'keep' if pending == 'approach_away' else 'idle' }}
+                  {% endif %}
                 {% elif pending == 'approach_away' %}
-                  {{ 'confirmed' if attempts > 0 else 'keep' }}
+                  {{ 'confirmed' if sent == goal else 'keep' }}
                 {% else %}
                   {{ 'idle' }}
                 {% endif %}
-              {% elif as_timestamp(now()) - as_timestamp(states[entity].last_changed) < 10 or
-                      (attempts > 0 and as_timestamp(now()) - as_timestamp(states[repeat.item.counter].last_changed) < 15) %}
+              {% elif waiting or as_timestamp(now()) - as_timestamp(states[entity].last_changed) < 10 %}
                 {{ 'keep' }}
               {% elif attempts >= 3 %}
-                {{ 'away' if pending == 'approach_away' else 'failed' }}
+                {{ 'failed' }}
               {% else %}
                 {{ 'send' }}
               {% endif %}
@@ -316,14 +326,20 @@ actions:
                     temperature: "{{ desired }}"
             - conditions: "{{ decision not in ['keep', pending] }}"
               sequence:
-                - if: "{{ decision not in requests and sent != 'idle' }}"
+                - if: "{{ decision not in requests and sent in ['home', 'away'] }}"
                   then:
                     - action: input_select.select_option
                       target:
                         entity_id: "{{ repeat.item.command }}"
                       data:
                         option: idle
-                - if: "{{ decision in requests and attempts != 0 }}"
+                # GPS jitter must not start a new budget or shorten the retry
+                # interval. Reset on a real boundary or confirmed completion.
+                - if: >-
+                    {{ attempts > 0 and
+                       (intent in ['home', 'away'] or
+                        (intent == 'report' and decision == 'idle' and sent == goal and
+                         reported == desired and state_attr(entity, 'temperature') == desired)) }}
                   then:
                     - action: input_number.set_value
                       target:

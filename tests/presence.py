@@ -177,6 +177,55 @@ class Presence(unittest.TestCase):
         self.state["room_attempts"] = "unavailable"
         self.assertEqual(self.decide(), "keep")
 
+    def test_crossing_radius_does_not_restart_away_retries(self):
+        self.state.update(water_request="away", resident="work")
+        def move(a, b):
+            self.km = b
+            return self.decide("water", dict(id="presence", from_state=person("work", a),
+                                             to_state=person("work", b)), True)
+
+        for count in range(1, 4):
+            self.assertEqual(self.decide("water", apply=True), 40)
+            self.last_run = 95
+            self.assertEqual(move(5.1, 4.9), "approach_away")
+            # An unchanged 53 while approaching is not proof the 40 was received.
+            self.assertEqual(self.decide("water", apply=True), "keep")
+            self.assertEqual(self.state["water_command"], "away")
+            self.assertEqual(move(4.9, 5.1), "away")
+            self.assertEqual(self.decide("water", apply=True), "keep")
+            self.assertEqual(self.state["water_attempts"], str(count))
+            self.last_run = 80
+        self.assertEqual(self.decide("water", apply=True), "failed")
+        self.assertEqual(move(5.1, 4.9), "keep")
+        self.assertEqual(move(4.9, 5.1), "keep")
+        arrival = dict(id="presence", from_state=person("work", 1), to_state=person("home"))
+        self.assertEqual(self.decide("water", arrival, True), "home")
+        self.assertEqual(self.state["water_attempts"], "0")
+
+    def test_failed_preheat_cannot_rearm_itself(self):
+        self.state.update(room_request="approach_away", resident="work")
+        for count in range(1, 4):
+            self.assertEqual(self.decide(apply=True), 20)
+            self.assertEqual(self.state["room_attempts"], str(count))
+        self.assertEqual(self.decide(apply=True), "failed")
+        self.assertEqual(self.state["room_command"], "idle")
+        self.assertEqual(self.decide(), "keep")
+
+    def test_manual_hold_even_if_command_helper_is_unavailable(self):
+        self.state["room_command"] = "unavailable"
+        self.assertEqual(self.decide("room", self.adjustment("room", 20, 19), True), "manual")
+        self.assertEqual(self.state["room_command"], "unavailable")
+
+    def test_goal_reversal_is_not_confirmation(self):
+        self.state.update(water_request="away", resident="work")
+        self.assertEqual(self.decide("water", apply=True), 40)
+        approach = dict(id="presence", from_state=person("work", 6), to_state=person("work", 3))
+        self.assertEqual(self.decide("water", approach, True), "approach_away")
+        self.assertEqual(self.decide("water", apply=True), "keep")
+        self.assertEqual(self.state["water_attempts"], "1")
+        self.assertEqual(self.state["water_command"], "away")
+        self.assertEqual(self.decide("water", self.adjustment("water", 53, 40), True), "keep")
+
     def test_withdraw_preserves_interrupted_departure(self):
         self.state.update(room_request="idle", water_request="manual", resident="work")
         self.targets["room"] = self.report["heatercircuit"][0]["roomsetpoint"] = 20
