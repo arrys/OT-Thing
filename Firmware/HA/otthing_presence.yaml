@@ -1,0 +1,202 @@
+blueprint:
+  name: OTthing presence heating
+  domain: automation
+  description: >-
+    Follow presence for the first heating circuit and hot water. Give each
+    climate its own input_select with options idle, away, home, approach, manual.
+    A user command or an unsolicited target change holds that climate.
+    To resume, restore a preset and select idle on its helper.
+  input:
+    resident:
+      name: Resident
+      selector:
+        entity: {domain: person}
+    tracker:
+      name: GPS tracker for approach
+      selector:
+        entity: {domain: device_tracker}
+    state_topic:
+      name: OTthing MQTT state topic
+      description: Use otthing/<device-id>/state.
+      selector:
+        text: {}
+    room:
+      name: Room climate
+      selector:
+        entity: {domain: climate}
+    water:
+      name: Hot water climate
+      selector:
+        entity: {domain: climate}
+    room_request:
+      name: Room request helper
+      selector:
+        entity: {domain: input_select}
+    water_request:
+      name: Hot water request helper
+      selector:
+        entity: {domain: input_select}
+    room_home:
+      name: Room home temperature
+      selector:
+        number: {min: 10, max: 30, step: 0.5}
+    room_away:
+      name: Room away temperature
+      selector:
+        number: {min: 10, max: 30, step: 0.5}
+    water_home:
+      name: Hot water home temperature
+      selector:
+        number: {min: 5, max: 65}
+    water_away:
+      name: Hot water away temperature
+      selector:
+        number: {min: 5, max: 65}
+
+mode: queued
+triggers:
+  - trigger: state
+    entity_id: !input resident
+    id: presence
+  - trigger: event
+    event_type: call_service
+    event_data: {domain: climate, service: set_temperature}
+    id: command
+  - trigger: state
+    entity_id:
+      - !input room
+      - !input water
+    attribute: temperature
+    id: adjustment
+  - trigger: mqtt
+    topic: !input state_topic
+    id: report
+
+variables:
+  resident: !input resident
+  tracker: !input tracker
+  room: !input room
+  water: !input water
+  room_request: !input room_request
+  water_request: !input water_request
+  requests: ['home', 'away', 'approach']
+  # Ignore tracker startup and recovery. Position-only updates can indicate approach.
+  intent: >-
+    {% if trigger.id == 'presence' %}
+      {% set prev = trigger.from_state %}
+      {% set curr = trigger.to_state %}
+      {% set invalid = ['unknown', 'unavailable'] %}
+      {% if prev is none or curr is none or prev.state in invalid or curr.state in invalid %}
+        {{ 'ignore' }}
+      {% elif prev.state == 'home' and curr.state != 'home' %}
+        {{ 'away' }}
+      {% elif prev.state != 'home' and curr.state == 'home' %}
+        {{ 'home' }}
+      {% elif curr.state != 'home' and prev.attributes.get('source') == tracker
+            and curr.attributes.get('source') == tracker %}
+        {% set before = distance('zone.home', prev) %}
+        {% set after = distance('zone.home', curr) %}
+        {{ 'approach' if before is number and after is number and after <= 5 and before - after >= 0.1 else 'ignore' }}
+      {% else %}
+        {{ 'ignore' }}
+      {% endif %}
+    {% else %}
+      {{ trigger.id }}
+    {% endif %}
+  manual_targets: >-
+    {% if intent == 'command' and trigger.event.context.user_id is not none %}
+      {% set targets = trigger.event.data.service_data.get('entity_id', []) %}
+      {{ [targets] if targets is string else targets or [] }}
+    {% elif intent == 'adjustment' %}
+      {% set prev = trigger.from_state %}
+      {% set curr = trigger.to_state %}
+      {% set helper = room_request if trigger.entity_id == room else water_request %}
+      {% set invalid = ['unknown', 'unavailable'] %}
+      {{ [trigger.entity_id] if prev is not none and curr is not none and
+         prev.state not in invalid and curr.state not in invalid and
+         prev.attributes.get('temperature') is number and curr.attributes.get('temperature') is number and
+         prev.attributes.temperature != curr.attributes.temperature and is_state(helper, 'idle') else [] }}
+    {% else %}
+      {{ [] }}
+    {% endif %}
+
+conditions:
+  - condition: template
+    value_template: >-
+      {{ (intent in requests and
+          (states(room_request) not in [intent, 'manual'] or states(water_request) not in [intent, 'manual'])) or
+         room in manual_targets or water in manual_targets or
+         (intent == 'report' and
+          (states(room_request) in requests or states(water_request) in requests) and
+          trigger.payload_json is defined and trigger.payload_json is mapping and
+          trigger.payload_json.get('slave') is mapping and trigger.payload_json.slave.get('connected') == true and
+          has_value(resident) and
+          as_timestamp(now()) - as_timestamp(this.attributes.get('last_triggered'), 0) >= 15) }}
+
+actions:
+  - repeat:
+      for_each:
+        - entity: !input room
+          helper: !input room_request
+          home: !input room_home
+          away: !input room_away
+        - entity: !input water
+          helper: !input water_request
+          home: !input water_home
+          away: !input water_away
+      sequence:
+        - variables:
+            entity: "{{ repeat.item.entity }}"
+            helper: "{{ repeat.item.helper }}"
+            pending: "{{ states(helper) }}"
+            presets: "{{ [repeat.item.home, repeat.item.away] }}"
+            # Only a fresh controller report can confirm a requested temperature.
+            reported: >-
+              {% if intent == 'report' %}
+                {% set data = trigger.payload_json %}
+                {% set circuits = data.get('heatercircuit') or [] %}
+                {{ (circuits[0].get('roomsetpoint') if circuits and circuits[0] is mapping else none)
+                   if entity == room else (data.dhw.get('setpoint') if data.get('dhw') is mapping else none) }}
+              {% else %}
+                {{ none }}
+              {% endif %}
+            desired: "{{ repeat.item.away if pending == 'away' else repeat.item.home }}"
+            decision: >-
+              {% set current = state_attr(entity, 'temperature') %}
+              {% if entity in manual_targets %}
+                {{ 'manual' }}
+              {% elif pending not in requests + ['idle'] %}
+                {{ 'keep' }}
+              {% elif intent in requests %}
+                {{ 'idle' if has_value(entity) and current is number and current not in presets else intent }}
+              {% elif intent != 'report' or pending == 'idle' %}
+                {{ 'keep' }}
+              {% elif (pending == 'away' and is_state(resident, 'home')) or
+                      (pending == 'home' and not is_state(resident, 'home')) %}
+                {{ 'idle' }}
+              {% elif not has_value(entity) or current is not number or reported is not number %}
+                {{ 'keep' }}
+              {% elif current not in presets or reported not in presets or reported == desired %}
+                {{ 'idle' }}
+              {% elif as_timestamp(now()) - as_timestamp(states[entity].last_changed) < 10 %}
+                {{ 'keep' }}
+              {% else %}
+                {{ 'send' }}
+              {% endif %}
+        - choose:
+            - conditions: "{{ decision == 'send' }}"
+              sequence:
+                # A failed command stays pending. Subsequent reports retry at most every 15 seconds.
+                - action: climate.set_temperature
+                  continue_on_error: true
+                  target:
+                    entity_id: "{{ entity }}"
+                  data:
+                    temperature: "{{ desired }}"
+            - conditions: "{{ decision not in ['keep', pending] }}"
+              sequence:
+                - action: input_select.select_option
+                  target:
+                    entity_id: "{{ helper }}"
+                  data:
+                    option: "{{ decision }}"

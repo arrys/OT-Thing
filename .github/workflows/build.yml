@@ -55,6 +55,12 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Test Home Assistant presence automation
+        if: steps.tagcheck.outputs.exists != 'true'
+        run: |
+          python -m pip install PyYAML Jinja2
+          python tests/presence.py -v
+
       - name: Cache PlatformIO packages
         if: steps.tagcheck.outputs.exists != 'true'
         uses: actions/cache@v5
