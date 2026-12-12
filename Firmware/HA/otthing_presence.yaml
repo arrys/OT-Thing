@@ -262,8 +262,10 @@ actions:
                       and (trigger.to_state.context is not defined or trigger.to_state.context.user_id is none) %}
                   {% set expected = repeat.item.away if adjustment_command == 'away' else repeat.item.home %}
                   {% set target = trigger.to_state.attributes.temperature %}
+                  {# The boundary can clear the counter before a legacy optimistic
+                     climate rolls back to the newly desired preset. #}
                   {% set rollback = sent == adjustment_command and sent != 'preheated' and pending in requests and
-                         waiting and target in presets and
+                         (waiting or (reversing and recent_command and target == desired)) and target in presets and
                          trigger.from_state.attributes.temperature == expected %}
                   {{ 'keep' if target == expected or rollback else 'manual' }}
                 {% else %}

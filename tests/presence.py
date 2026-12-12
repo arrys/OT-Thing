@@ -362,6 +362,46 @@ class Presence(unittest.TestCase):
         self.assertEqual(self.decide("water", event, True), "manual")
         self.assertEqual(self.state["water_command"], "idle")
 
+    def test_optimistic_rollback_across_zone_reversal(self):
+        for entity, home, away in (("room", 20, 16), ("water", 53, 40)):
+            for start, other, wanted, late in (("home", "work", home, away),
+                                                ("work", "home", away, home)):
+                for mqtt_first in (True, False):
+                    self.setUp()
+                    self.state.update(room_request="idle", water_request="idle", resident=other)
+                    self.state[entity + "_request"] = "home" if other == "home" else "away"
+                    data, key = ((self.report["dhw"], "setpoint") if entity == "water"
+                                 else (self.report["heatercircuit"][0], "roomsetpoint"))
+                    self.targets[entity] = data[key] = wanted
+                    self.assertEqual(self.decide(entity, apply=True), late)
+                    self.command_time = 96
+                    self.targets[entity] = late
+                    self.assertEqual(self.decide(entity, self.adjustment(entity, wanted, late), True), "keep")
+
+                    self.state["resident"] = start
+                    back = dict(id="presence", from_state=person(other), to_state=person(start))
+                    self.decide(entity, back, True)
+                    self.assertEqual(self.state[entity + "_attempts"], "0")
+                    if mqtt_first:
+                        self.assertEqual(self.decide(entity, apply=True), "keep")
+                    self.targets[entity] = wanted
+                    rollback = self.adjustment(entity, late, wanted)
+                    rollback["to_state"]["context"] = dict(user_id="me")
+                    self.assertEqual(self.decide(entity, rollback), "manual")
+                    self.assertEqual(self.decide(entity, self.adjustment(entity, late, wanted + 1)), "manual")
+                    rollback["to_state"]["context"] = dict(user_id=None)
+                    self.command_time = 85
+                    self.assertEqual(self.decide(entity, rollback), "manual")
+                    self.command_time = 96
+                    self.assertEqual(self.decide(entity, rollback, True), "keep")
+                    if not mqtt_first:
+                        self.assertEqual(self.decide(entity, apply=True), "keep")
+
+                    self.targets[entity] = data[key] = late
+                    self.assertEqual(self.decide(entity, self.adjustment(entity, wanted, late), True), "keep")
+                    self.assertEqual(self.decide(entity, apply=True), wanted)
+                    self.assertEqual(self.state[entity + "_attempts"], "1")
+
     def test_return_before_previous_command_arrives(self):
         for entity, home, away in (("room", 20, 16), ("water", 53, 40)):
             for start, other, wanted, late in (("home", "work", home, away),
