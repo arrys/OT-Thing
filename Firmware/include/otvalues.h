@@ -146,18 +146,15 @@ public:
     virtual void setValue(const OpenThermMessageType ty, const uint16_t val);
     void setMsgResult(const OpenThermMessageType ty);
     uint16_t getValue();
-    void setStatus(const OpenThermMessageType mt);
     void getJson(JsonObject &obj, const bool addResult = false) const;
     void getStatus(JsonObject &obj) const;
     virtual void init(const bool enabled);
     bool isEnabled() const;
-    void unset();
     void requestRefresh();
-    void setTimeout();
     static OTValue* getSlaveValue(const OpenThermMessageID id);
     static OTValue* getSlaveValue(const String otname);
     static OTValue* getMasterValue(const OpenThermMessageID id);
-    static OTValue* getroomUnitValue(const OpenThermMessageID id);
+    static OTValue* getRoomUnitValue(const OpenThermMessageID id);
     bool isSlaveValue() const;
     bool isMasterValue() const;
     bool isRoomunitValue() const;
@@ -165,8 +162,6 @@ public:
     void refreshDisc();
     bool isSet() const;
     static bool isSet(const OpenThermMessageID id);
-    bool hasReply() const;
-    OpenThermMessageType getLastMsgResult() const;
     static class OTValueStatus *status; // for quick access
     static class OTValueSlaveConfigMember *slaveConfig; // for quick access
     static class OTValueVentSlaveConfigMember *ventSlaveConfig; // for quick access
@@ -187,14 +182,6 @@ private:
 public:
     OTValueOperatingHours(const OpenThermMessageID id, PGM_P haName);
 };
-
-class OTValuei16: public OTValue {
-private:
-    void getValue(JsonVariant var) const override;
-public:
-    OTValuei16(const OpenThermMessageID id, const int interval, PGM_P haName);
-};
-
 
 class OTValueBufSize: public OTValue {
 private:
@@ -575,8 +562,8 @@ public:
 constexpr uint8_t NUM_SLAVE_VALUES = 56;
 constexpr uint8_t NUM_MASTER_VALUES = 20;
 constexpr uint8_t NUM_ROOM_UNIT_VALUES = 15;
-extern OTValue *slaveValues[NUM_SLAVE_VALUES];
-extern OTValue *masterValues[NUM_MASTER_VALUES];
-extern OTValue *roomUnitValues[NUM_ROOM_UNIT_VALUES];
+extern OTValue *const slaveValues[NUM_SLAVE_VALUES];
+extern OTValue *const masterValues[NUM_MASTER_VALUES];
+extern OTValue *const roomUnitValues[NUM_ROOM_UNIT_VALUES];
 
 extern const char* getOTname(OpenThermMessageID id);

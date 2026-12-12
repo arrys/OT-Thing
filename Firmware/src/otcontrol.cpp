@@ -423,7 +423,7 @@ bool OTControl::sendRequest(const char source, const unsigned long msg) {
 void OTControl::sendResponse(const unsigned long msg, const char source) {
     if (!slave.sendResponse(source, msg))
         return;
-    OTValue *val = OTValue::getroomUnitValue(OpenTherm::getDataID(msg));
+    OTValue *val = OTValue::getRoomUnitValue(OpenTherm::getDataID(msg));
     if (val) {
         const auto mt = OpenTherm::getMessageType(msg);
         val->setMsgResult(mt);
@@ -611,7 +611,7 @@ void OTControl::replyToRead(uint32_t msg) {
     }
     }
     sendResponse(resp, 'P');
-    setOtValue(OTValue::getroomUnitValue(id), OpenThermMessageType::READ_DATA, msg & 0xffff);
+    setOtValue(OTValue::getRoomUnitValue(id), OpenThermMessageType::READ_DATA, msg & 0xffff);
 }
 
 void OTControl::replyToWrite(uint32_t msg) {
@@ -632,7 +632,7 @@ void OTControl::replyToWrite(uint32_t msg) {
     } else if (id == TdhwSet) {
         dhwControl.setSetpointRU(otFloat(msg, 5, 80));
     }
-    setOtValue(OTValue::getroomUnitValue(id), mt, data);
+    setOtValue(OTValue::getRoomUnitValue(id), mt, data);
 }
 
 void OTControl::relayRequest(uint32_t msg) {
@@ -693,7 +693,7 @@ void OTControl::relayRequest(uint32_t msg) {
         if (sem && sendRequest(0, newMsg))
             setOtValue(OTValue::getMasterValue(id), mt, newMsg & 0xffff);
     }
-    if (auto *room = OTValue::getroomUnitValue(id))
+    if (auto *room = OTValue::getRoomUnitValue(id))
         room->setValue(mt, msg & 0xffff);
 }
 

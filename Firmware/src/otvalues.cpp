@@ -95,106 +95,146 @@ static const OTItem OTITEMS[] PROGMEM = {
     {SlaveVersion,              PSTR("slave_prod_version")}
 };
 
-OTValue *slaveValues[NUM_SLAVE_VALUES] = { // replydata collected (read) from a connnected slave (boiler / ventilation / solar)
-    new OTValueSlaveConfigMember(),
-    new OTValueVentSlaveConfigMember(),
-    new OTValueProductVersion(  OpenThermVersionSlave,      0,                 PSTR("OT-version slave")),
-    new OTValueProductVersion(  SlaveVersion,               0,                 PSTR("productversion slave")),
-    new OTValueStatus(),
-    new OTValueVentStatus(),
-    new OTValueCapacityModulation(),
-    new OTValueTempBounds(      TdhwSetUBTdhwSetLB,                             PSTR("DHW")),
-    new OTValueTempBounds(      MaxTSetUBMaxTSetLB,                             PSTR("CH")),
-    new OTValueFloatTemp(       TrOverride,                                     PSTR("room setpoint override")),
-    new OTValueIFloat(          RelModLevel,                5,                  PSTR("rel. modulation")),
-    new OTValueIFloat(          CHPressure,                 30,                 PSTR("CH pressure")),
-    new OTValueIFloat(          DHWFlowRate,                10,                 PSTR("flow rate")),
-    new OTValueFloatTemp(       Tboiler,                                        PSTR("flow temp.")),
-    new OTValueFloatTemp(       TflowCH2,                                       PSTR("flow temp. 2")),
-    new OTValueFloatTemp(       Tdhw,                                           PSTR("DHW temperature")),
-    new OTValueFloatTemp(       Tdhw2,                                          PSTR("DHW temperature 2")),
-    new OTValueFloatTemp(       Toutside,                                       PSTR("outside temp.")),
-    new OTValueFloatTemp(       Tret,                                           PSTR("return temp.")),
-    new OTValuei16(             Texhaust,                   10,                 PSTR("exhaust temp.")),
-    new OTValueFloatTemp(       TrOverride2,                                    PSTR("room setpoint 2 override")),
-    new OTValueProductVersion(  OpenThermVersionVentilationHeatRecovery,    0,  PSTR("OT-version slave")),
-    new OTValueProductVersion(  VentilationHeatRecoveryVersion,             0,  PSTR("productversion slave")),
-    new OTValueu16(             RelVentLevel,               10,                 PSTR("rel. ventilation")),
-    new OTValueu16(             RHexhaust,                  10,                 PSTR("humidity exhaust")),
-    new OTValueu16(             CO2exhaust,                 10,                 PSTR("CO2 exhaust")),
-    new OTValueFloatTemp(       Tsi,                                            PSTR("supply inlet temp.")),
-    new OTValueFloatTemp(       Tso,                                            PSTR("supply outlet temp.")),
-    new OTValueFloatTemp(       Tei,                                            PSTR("exhaust inlet temp.")),
-    new OTValueFloatTemp(       Teo,                                            PSTR("exhaust outlet temp.")),
-    new OTValueu16(             RPMexhaust,                 10,                 PSTR("exhaust fan speed")),
-    new OTValueu16(             RPMsupply,                  10,                 PSTR("supply fan speed")),
-    new OTValueu16(             PowerCycles,                180,                PSTR("power cycles")),
-    new OTValueu16(             UnsuccessfulBurnerStarts,   60,                 PSTR("failed burnerstarts")),
-    new OTValueu16(             FlameSignalTooLowNumber,    120,                PSTR("Flame sig low")),
-    new OTValueu16(             OEMDiagnosticCode,          60,                 PSTR("OEM diagnostic code")),
-    new OTValueu16(             SuccessfulBurnerStarts,     120,                PSTR("burnerstarts")),
-    new OTValueu16(             CHPumpStarts,               60,                 PSTR("CH pump starts")),
-    new OTValueu16(             DHWPumpValveStarts,         60,                 PSTR("DHW pump starts")),
-    new OTValueu16(             DHWBurnerStarts,            120,                PSTR("DHW burnerstarts")),
-    new OTValueOperatingHours(  BurnerOperationHours,                           PSTR("burner op. hours")),
-    new OTValueOperatingHours(  CHPumpOperationHours,                           PSTR("DHW pump op. hours")),
-    new OTValueOperatingHours(  DHWPumpValveOperationHours,                     PSTR("DHW pump/value op. hours")),
-    new OTValueOperatingHours(  DHWBurnerOperationHours,                        PSTR("DHW op. hours")),
-    new OTValueFaultFlags(                                                      30),
-    new OTValueRemoteParameter(),
-    new OTValueRemoteOverrideFunction(),
-    new OTValueVentFaultFlags(                                                  30),
-    new OTValueHeatExchangerTemp(),
-    new OTValueBoilerFanSpeed(),
-    new OTValueFlameCurrent(),
-    new BrandInfo(              Brand,                                          PSTR("brand")),
-    new BrandInfo(              BrandVersion,                                   PSTR("brand version")),
-    new BrandInfo(              BrandSerialNumber,                              PSTR("brand serial")),
-    new OTValueBufSize(         TSP),
-    new OTValueBufSize(         FHBsize)
+// Values live for the controller's lifetime. Keep their addresses stable,
+// including when the exhaust temperature format changes at runtime.
+namespace {
+class ExhaustTemperature final : public OTValue {
+    void getValue(JsonVariant var) const override {
+        if (asFloat)
+            var.set(round10(OpenTherm::getFloat(value)));
+        else
+            var.set(static_cast<int16_t>(value));
+    }
+public:
+    bool asFloat = false;
+    ExhaustTemperature() : OTValue(Texhaust, 10, PSTR("exhaust temp.")) {}
 };
 
+OTValueSlaveConfigMember applianceConfig{};
+OTValueVentSlaveConfigMember ventilationConfig{};
+OTValueProductVersion applianceProtocolVersion{OpenThermVersionSlave, 0, PSTR("OT-version slave")};
+OTValueProductVersion applianceProductVersion{SlaveVersion, 0, PSTR("productversion slave")};
+OTValueStatus slaveStatus{};
+OTValueVentStatus slaveVentStatus{};
+OTValueCapacityModulation slaveCapacityModulation{};
+OTValueTempBounds slaveTdhwSetUBTdhwSetLB{TdhwSetUBTdhwSetLB, PSTR("DHW")};
+OTValueTempBounds slaveMaxTSetUBMaxTSetLB{MaxTSetUBMaxTSetLB, PSTR("CH")};
+OTValueFloatTemp slaveTrOverride{TrOverride, PSTR("room setpoint override")};
+OTValueIFloat slaveRelModLevel{RelModLevel, 5, PSTR("rel. modulation")};
+OTValueIFloat slaveCHPressure{CHPressure, 30, PSTR("CH pressure")};
+OTValueIFloat slaveDHWFlowRate{DHWFlowRate, 10, PSTR("flow rate")};
+OTValueFloatTemp slaveTboiler{Tboiler, PSTR("flow temp.")};
+OTValueFloatTemp slaveTflowCH2{TflowCH2, PSTR("flow temp. 2")};
+OTValueFloatTemp slaveTdhw{Tdhw, PSTR("DHW temperature")};
+OTValueFloatTemp slaveTdhw2{Tdhw2, PSTR("DHW temperature 2")};
+OTValueFloatTemp slaveToutside{Toutside, PSTR("outside temp.")};
+OTValueFloatTemp slaveTret{Tret, PSTR("return temp.")};
+ExhaustTemperature slaveTexhaust{};
+OTValueFloatTemp slaveTrOverride2{TrOverride2, PSTR("room setpoint 2 override")};
+OTValueProductVersion ventilationProtocolVersion{OpenThermVersionVentilationHeatRecovery, 0, PSTR("OT-version slave")};
+OTValueProductVersion ventilationProductVersion{VentilationHeatRecoveryVersion, 0, PSTR("productversion slave")};
+OTValueu16 slaveRelVentLevel{RelVentLevel, 10, PSTR("rel. ventilation")};
+OTValueu16 slaveRHexhaust{RHexhaust, 10, PSTR("humidity exhaust")};
+OTValueu16 slaveCO2exhaust{CO2exhaust, 10, PSTR("CO2 exhaust")};
+OTValueFloatTemp slaveTsi{Tsi, PSTR("supply inlet temp.")};
+OTValueFloatTemp slaveTso{Tso, PSTR("supply outlet temp.")};
+OTValueFloatTemp slaveTei{Tei, PSTR("exhaust inlet temp.")};
+OTValueFloatTemp slaveTeo{Teo, PSTR("exhaust outlet temp.")};
+OTValueu16 slaveRPMexhaust{RPMexhaust, 10, PSTR("exhaust fan speed")};
+OTValueu16 slaveRPMsupply{RPMsupply, 10, PSTR("supply fan speed")};
+OTValueu16 slavePowerCycles{PowerCycles, 180, PSTR("power cycles")};
+OTValueu16 slaveUnsuccessfulBurnerStarts{UnsuccessfulBurnerStarts, 60, PSTR("failed burnerstarts")};
+OTValueu16 slaveFlameSignalTooLowNumber{FlameSignalTooLowNumber, 120, PSTR("Flame sig low")};
+OTValueu16 slaveOEMDiagnosticCode{OEMDiagnosticCode, 60, PSTR("OEM diagnostic code")};
+OTValueu16 slaveSuccessfulBurnerStarts{SuccessfulBurnerStarts, 120, PSTR("burnerstarts")};
+OTValueu16 slaveCHPumpStarts{CHPumpStarts, 60, PSTR("CH pump starts")};
+OTValueu16 slaveDHWPumpValveStarts{DHWPumpValveStarts, 60, PSTR("DHW pump starts")};
+OTValueu16 slaveDHWBurnerStarts{DHWBurnerStarts, 120, PSTR("DHW burnerstarts")};
+OTValueOperatingHours slaveBurnerOperationHours{BurnerOperationHours, PSTR("burner op. hours")};
+OTValueOperatingHours slaveCHPumpOperationHours{CHPumpOperationHours, PSTR("DHW pump op. hours")};
+OTValueOperatingHours slaveDHWPumpValveOperationHours{DHWPumpValveOperationHours, PSTR("DHW pump/value op. hours")};
+OTValueOperatingHours slaveDHWBurnerOperationHours{DHWBurnerOperationHours, PSTR("DHW op. hours")};
+OTValueFaultFlags slaveFaultFlags{30};
+OTValueRemoteParameter slaveRemoteParameter{};
+OTValueRemoteOverrideFunction slaveRemoteOverrideFunction{};
+OTValueVentFaultFlags slaveVentFaultFlags{30};
+OTValueHeatExchangerTemp slaveHeatExchangerTemp{};
+OTValueBoilerFanSpeed slaveBoilerFanSpeed{};
+OTValueFlameCurrent slaveFlameCurrent{};
+BrandInfo slaveBrand{Brand, PSTR("brand")};
+BrandInfo slaveBrandVersion{BrandVersion, PSTR("brand version")};
+BrandInfo slaveBrandSerialNumber{BrandSerialNumber, PSTR("brand serial")};
+OTValueBufSize slaveTSP{TSP};
+OTValueBufSize slaveFHBsize{FHBsize};
 
-OTValue *masterValues[NUM_MASTER_VALUES] = { // requestdata sent (written) from OTthing (mode master)
-    new OTValueIFloat(          TSet,                   -1),
-    new OTValueIFloat(          TsetCH2,                -1),
-    new OTValueIFloat(          Tr,                     -1),
-    new OTValueIFloat(          TrCH2,                  -1),
-    new OTValueIFloat(          TrSet,                  -1),
-    new OTValueIFloat(          TrSetCH2,               -1),
-    new OTValueProductVersion(  MasterVersion,          -1),
-    new OTValueIFloat(          MaxRelModLevelSetting,  -1),
-    new OTValueProductVersion(  OpenThermVersionMaster, -1),
-    new OTValueMasterConfig(),
-    new OTValueIFloat(          TdhwSet,                -1),
-    new OTValueMasterStatus(),
-    new OTValueVentMasterStatus(),
-    new OTValueIFloat(          CoolingControl,         -1),
-    new OTValueIFloat(          MaxTSet,                -1),
-    new OTValueDayTime(),
-    new OTValueDate(),
-    new OTValueu16(             Year,                   -1),
-    new OTValueu16(             Vset,                   -1),
-    new OTValueIFloat(          Toutside,               -1)
+OTValueIFloat masterTSet{TSet, -1};
+OTValueIFloat masterTsetCH2{TsetCH2, -1};
+OTValueIFloat masterTr{Tr, -1};
+OTValueIFloat masterTrCH2{TrCH2, -1};
+OTValueIFloat masterTrSet{TrSet, -1};
+OTValueIFloat masterTrSetCH2{TrSetCH2, -1};
+OTValueProductVersion controllerProductVersion{MasterVersion, -1};
+OTValueIFloat masterMaxRelModLevelSetting{MaxRelModLevelSetting, -1};
+OTValueProductVersion controllerProtocolVersion{OpenThermVersionMaster, -1};
+OTValueMasterConfig controllerConfig{};
+OTValueIFloat masterTdhwSet{TdhwSet, -1};
+OTValueMasterStatus controllerStatus{};
+OTValueVentMasterStatus controllerVentStatus{};
+OTValueIFloat masterCoolingControl{CoolingControl, -1};
+OTValueIFloat masterMaxTSet{MaxTSet, -1};
+OTValueDayTime masterDayTime{};
+OTValueDate masterDate{};
+OTValueu16 masterYear{Year, -1};
+OTValueu16 masterVset{Vset, -1};
+OTValueIFloat masterToutside{Toutside, -1};
+
+OTValueFloatTemp roomUnitTSet{TSet, PSTR("flow temp. setpoint")};
+OTValueFloatTemp roomUnitTsetCH2{TsetCH2, PSTR("flow temp. 2 setpoint")};
+OTValueFloatTemp roomUnitTr{Tr, PSTR("room temp.")};
+OTValueFloatTemp roomUnitTrCH2{TrCH2, PSTR("room temp. 2")};
+OTValueFloatTemp roomUnitTrSet{TrSet, PSTR("room temp. setpoint")};
+OTValueFloatTemp roomUnitTrSetCH2{TrSetCH2, PSTR("room temp. 2 setpoint")};
+OTValueProductVersion roomUnitMasterVersion{MasterVersion, -1, PSTR("productversion master")};
+OTValueIFloat roomUnitMaxRelModLevelSetting{MaxRelModLevelSetting, -1};
+OTValueProductVersion roomUnitProtocolVersion{OpenThermVersionMaster, -1, PSTR("OT-version master")};
+OTValueMasterConfig roomUnitMasterConfig{};
+OTValueFloatTemp roomUnitTdhwSet{TdhwSet, PSTR("DHW setpoint")};
+OTValueMasterStatus roomUnitMasterStatus{};
+OTValueVentMasterStatus roomUnitVentMasterStatus{};
+OTValueIFloat roomUnitCoolingControl{CoolingControl, -1, PSTR("cooling setpoint")};
+OTValueIFloat roomUnitMaxTSet{MaxTSet, -1, PSTR("max. CH setpoint")};
+}
+
+OTValue *const slaveValues[NUM_SLAVE_VALUES] = {
+    &applianceConfig, &ventilationConfig, &applianceProtocolVersion,
+    &applianceProductVersion, &slaveStatus, &slaveVentStatus, &slaveCapacityModulation,
+    &slaveTdhwSetUBTdhwSetLB, &slaveMaxTSetUBMaxTSetLB, &slaveTrOverride, &slaveRelModLevel,
+    &slaveCHPressure, &slaveDHWFlowRate, &slaveTboiler, &slaveTflowCH2, &slaveTdhw, &slaveTdhw2,
+    &slaveToutside, &slaveTret, &slaveTexhaust, &slaveTrOverride2,
+    &ventilationProtocolVersion, &ventilationProductVersion,
+    &slaveRelVentLevel, &slaveRHexhaust, &slaveCO2exhaust, &slaveTsi, &slaveTso, &slaveTei, &slaveTeo,
+    &slaveRPMexhaust, &slaveRPMsupply, &slavePowerCycles, &slaveUnsuccessfulBurnerStarts,
+    &slaveFlameSignalTooLowNumber, &slaveOEMDiagnosticCode, &slaveSuccessfulBurnerStarts,
+    &slaveCHPumpStarts, &slaveDHWPumpValveStarts, &slaveDHWBurnerStarts, &slaveBurnerOperationHours,
+    &slaveCHPumpOperationHours, &slaveDHWPumpValveOperationHours, &slaveDHWBurnerOperationHours,
+    &slaveFaultFlags, &slaveRemoteParameter, &slaveRemoteOverrideFunction, &slaveVentFaultFlags,
+    &slaveHeatExchangerTemp, &slaveBoilerFanSpeed, &slaveFlameCurrent, &slaveBrand, &slaveBrandVersion,
+    &slaveBrandSerialNumber, &slaveTSP, &slaveFHBsize,
 };
 
+OTValue *const masterValues[NUM_MASTER_VALUES] = {
+    &masterTSet, &masterTsetCH2, &masterTr, &masterTrCH2, &masterTrSet, &masterTrSetCH2,
+    &controllerProductVersion, &masterMaxRelModLevelSetting, &controllerProtocolVersion,
+    &controllerConfig, &masterTdhwSet, &controllerStatus, &controllerVentStatus,
+    &masterCoolingControl, &masterMaxTSet, &masterDayTime, &masterDate, &masterYear, &masterVset,
+    &masterToutside,
+};
 
-OTValue *roomUnitValues[NUM_ROOM_UNIT_VALUES] = { // requestdata sent (written) from a connected roomunit
-    new OTValueFloatTemp(       TSet,                   PSTR("flow temp. setpoint")),
-    new OTValueFloatTemp(       TsetCH2,                PSTR("flow temp. 2 setpoint")),
-    new OTValueFloatTemp(       Tr,                     PSTR("room temp.")),
-    new OTValueFloatTemp(       TrCH2,                  PSTR("room temp. 2")),
-    new OTValueFloatTemp(       TrSet,                  PSTR("room temp. setpoint")),
-    new OTValueFloatTemp(       TrSetCH2,               PSTR("room temp. 2 setpoint")),
-    new OTValueProductVersion(  MasterVersion,          -1, PSTR("productversion master")),
-    new OTValueIFloat(          MaxRelModLevelSetting,  -1),
-    new OTValueProductVersion(  OpenThermVersionMaster, -1, PSTR("OT-version master")),
-    new OTValueMasterConfig(),
-    new OTValueFloatTemp(       TdhwSet,                PSTR("DHW setpoint")),
-    new OTValueMasterStatus(),
-    new OTValueVentMasterStatus(),
-    new OTValueIFloat(          CoolingControl,         -1, PSTR("cooling setpoint")),
-    new OTValueIFloat(          MaxTSet,                -1, PSTR("max. CH setpoint"))
+OTValue *const roomUnitValues[NUM_ROOM_UNIT_VALUES] = {
+    &roomUnitTSet, &roomUnitTsetCH2, &roomUnitTr, &roomUnitTrCH2, &roomUnitTrSet, &roomUnitTrSetCH2,
+    &roomUnitMasterVersion, &roomUnitMaxRelModLevelSetting, &roomUnitProtocolVersion,
+    &roomUnitMasterConfig, &roomUnitTdhwSet, &roomUnitMasterStatus, &roomUnitVentMasterStatus,
+    &roomUnitCoolingControl, &roomUnitMaxTSet,
 };
 
 const char* getOTname(OpenThermMessageID id) {
@@ -224,12 +264,16 @@ OTValue::OTValue(const OpenThermMessageID id, const int interval, PGM_P haName):
         entityCategory(nullptr) {
 }
 
-OTValue* OTValue::getSlaveValue(const OpenThermMessageID id) {
-    for (auto *val: slaveValues) {
-        if (val->id == id)
-            return val;
-    }
+template<size_t N>
+static OTValue *findValue(OTValue *const (&values)[N], OpenThermMessageID id) {
+    for (auto *item : values)
+        if (item->getId() == id)
+            return item;
     return nullptr;
+}
+
+OTValue* OTValue::getSlaveValue(OpenThermMessageID id) {
+    return findValue(slaveValues, id);
 }
 
 OTValue* OTValue::getSlaveValue(const String otname) {
@@ -239,36 +283,16 @@ OTValue* OTValue::getSlaveValue(const String otname) {
     return nullptr;
 }
 
-OTValue* OTValue::getMasterValue(const OpenThermMessageID id) {
-    for (auto *val: masterValues) {
-        if (val->id == id)
-            return val;
-    }
-    return nullptr;
+OTValue* OTValue::getMasterValue(OpenThermMessageID id) {
+    return findValue(masterValues, id);
 }
 
-OTValue* OTValue::getroomUnitValue(const OpenThermMessageID id) {
-    for (auto *val: roomUnitValues) {
-        if (val->id == id)
-            return val;
-    }
-    return nullptr;
+OTValue* OTValue::getRoomUnitValue(OpenThermMessageID id) {
+    return findValue(roomUnitValues, id);
 }
 
-void OTValue::setTexhaustAsFloat(const bool asFloat) {
-    static bool current = false;
-    if (asFloat == current)
-        return;
-    current = asFloat;
-    for (auto *&val: slaveValues) {
-        if (val->id == Texhaust) {
-            delete val;
-            val = asFloat
-                ? (OTValue*) new OTValueFloatTemp(Texhaust,      PSTR("exhaust temp."))
-                : (OTValue*) new OTValuei16(      Texhaust, 10,  PSTR("exhaust temp."));
-            return;
-        }
-    }
+void OTValue::setTexhaustAsFloat(bool asFloat) {
+    slaveTexhaust.asFloat = asFloat;
 }
 
 bool OTValue::process() {
@@ -293,14 +317,6 @@ bool OTValue::isSet() const {
 bool OTValue::isSet(const OpenThermMessageID id) {
     OTValue* val = getSlaveValue(id);
     return val ? val->isSet() : false;
-}
-
-bool OTValue::hasReply() const {
-    return numSet > 0;
-}
-
-OpenThermMessageType OTValue::getLastMsgResult() const {
-    return lastMsgResult;
 }
 
 bool OTValue::sendDiscovery() {
@@ -388,28 +404,15 @@ bool OTValue::sendDiscovery() {
 }
 
 bool OTValue::isSlaveValue() const {
-    for (auto *valobj: slaveValues) {
-        if (valobj == this)
-            return true;
-    }
-    return false;
+    return getSlaveValue(id) == this;
 }
 
 bool OTValue::isMasterValue() const {
-    for (auto *valobj: masterValues) {
-        if (valobj == this) {
-            return true;
-        }
-    }
-    return false;
+    return getMasterValue(id) == this;
 }
 
 bool OTValue::isRoomunitValue() const {
-    for (auto *valobj: roomUnitValues) {
-        if (valobj == this)
-            return true;
-    }
-    return false;
+    return getRoomUnitValue(id) == this;
 }
 
 Mqtt::ValueTemplateType OTValue::getValueTemplateType() const {
@@ -566,10 +569,6 @@ bool OTValue::isEnabled() const {
     return enabled;
 }
 
-void OTValue::unset() {
-    setFlag = false;
-}
-
 void OTValue::requestRefresh() {
     init(true);
     discFlag = false;
@@ -629,15 +628,6 @@ OTValueOperatingHours::OTValueOperatingHours(const OpenThermMessageID id, PGM_P 
 bool OTValueOperatingHours::sendDiscovery() {
     haDisc.createHourDuration(FPSTR(haName), FPSTR(getName()));
     return OTValue::sendDiscovery("");
-}
-
-
-OTValuei16::OTValuei16(const OpenThermMessageID id, const int interval, PGM_P haName):
-        OTValue(id, interval, haName) {
-}
-
-void OTValuei16::getValue(JsonVariant var) const {
-    var.set<int>(value);
 }
 
 
@@ -901,7 +891,7 @@ void OTValueSlaveConfigMember::setValue(const OpenThermMessageType ty, const uin
     if (changed) {
         OTValue::status->refreshDisc();
         OTValue::getMasterValue(Status)->refreshDisc();
-        OTValue::getroomUnitValue(Status)->refreshDisc();
+        OTValue::getRoomUnitValue(Status)->refreshDisc();
     }
 }
 
