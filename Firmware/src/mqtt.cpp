@@ -377,9 +377,14 @@ bool Mqtt::setValue(const String &key, const String &value, const bool viaHttp, 
         otcontrol.setCoolingMode(strToBool(value));
         break;
 
-    case TOPIC_COOLINGCTRL:
-        otcontrol.setCoolingCtrl(value.toInt());
+    case TOPIC_COOLINGCTRL: {
+        const auto percent = MqttCommands::coolingPercent({value.c_str(), value.length()}, retained);
+        if (!percent)
+            return false;
+        otcontrol.setCoolingCtrl(*percent);
+        retain = false;
         break;
+    }
 
     case TOPIC_TURBOSHIFT1:
     case TOPIC_TURBOSHIFT2: {

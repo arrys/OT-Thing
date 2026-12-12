@@ -195,7 +195,9 @@ static void installedController() {
     assert(!mode.enabled && mode.statusOverlay(0x0401) == 0x0401);
     mode.configure(blw, false, store); // old coolOn=false belongs to Default
     assert(mode.enabled && status() == 0x0701);
+    assert(mode.demand(78) == 78);
     assert(mode.set(false, store) && store.off && status() == 0x0301);
+    assert(mode.demand(78) == 0);
     mode.configure(blw, true, store); // unrelated save
     assert(!mode.enabled && status() == 0x0301);
 

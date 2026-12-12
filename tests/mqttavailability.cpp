@@ -32,6 +32,16 @@ int main() {
     for (const char *payload : {"", "on", "off", "OFF ", " ON", "OFF\n", "0", "1", "false", "invalid"})
         assert(!liveSwitch(payload, false).has_value());
 
+    using MqttCommands::coolingPercent;
+    static_assert(coolingPercent("0", false) == 0);
+    static_assert(coolingPercent("100", false) == 100);
+    static_assert(coolingPercent("78.00", false) == 78);
+    static_assert(!coolingPercent("78", true) && !coolingPercent("0", true));
+    static_assert(!coolingPercent(std::string_view("78\0xx", 5), false));
+    for (const char *payload : {"", ".0", "0.", "1.5", "130xyz", "78%", " 1", "1 ", "1e2",
+                                 "+4", "-1", "101", "nan", "7.0x", "99999999999999999999"})
+        assert(!coolingPercent(payload, false).has_value());
+
     using MqttAvailability::status;
     static_assert(status(false, false) == 1 && status(true, false) == 3);
     static_assert(status(false, true) == 5 && status(true, true) == 7);

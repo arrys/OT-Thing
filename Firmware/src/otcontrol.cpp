@@ -347,7 +347,7 @@ bool OTControl::sendControls() {
         if (config->hasDHW() && !noDhwSet && dhwControl.setDhwRequest)
             return dhwControl.setDhwRequest.sendFloat(dhwControl.getTemp());
         if (config->hasCooling() && setCoolingCtrlSetpoint)
-            return setCoolingCtrlSetpoint.sendFloat(boilerCtrl.coolingCtrl);
+            return setCoolingCtrlSetpoint.sendFloat(boilerCtrl.cooling.demand(boilerCtrl.coolingCtrl));
         if (setMaxModulation)
             return setMaxModulation.sendFloat(boilerCtrl.maxModulation);
         if (setMaxCh) {
@@ -914,7 +914,7 @@ bool OTControl::sendCapDiscoveries() {
     haDisc.setMinMax(0, 100, 1);
     haDisc.setUnit(FPSTR(HA_UNIT_PERCENT));
     haDisc.setIcon(F("mdi:snowflake-thermometer"));
-    haDisc.setRetain(true);
+    haDisc.setRetain(false);
     haDisc.setSlaveAvailability();
     if (!haDisc.publish(OTValue::slaveConfig->hasCooling(), Mqtt::VALTMPL_COOLING, STR_STATKEY_SETPOINT))
         return false;
@@ -927,7 +927,11 @@ void OTControl::setDhwCtrlMode(const HADiscovery::ClimateMode mode) {
 }
 
 bool OTControl::setCoolingMode(const bool on) {
-    return boilerCtrl.cooling.set(on, devconfig);
+    const bool wasOn = boilerCtrl.cooling.enabled;
+    const bool saved = boilerCtrl.cooling.set(on, devconfig);
+    if (wasOn != boilerCtrl.cooling.enabled)
+        setCoolingCtrlSetpoint.force();
+    return saved;
 }
 
 bool OTControl::repollCapabilities(JsonObject response) {
@@ -1023,10 +1027,7 @@ void OTControl::setConfig(JsonObject &config) {
     boilerConfig.otc = boiler[F("otc")] | false;
     boilerCtrl.summerMode = boiler[F("summerMode")] | false;
     boilerCtrl.dhwBlocking = boiler[F("dhwBlocking")] | false;
-    // Only default coolingCtrl on first init. Resetting it here would zero the
-    // signal on every /config save and every reboot, and the force() below would
-    // then write 0% to the boiler, killing active cooling. (init is set to true
-    // at the end of this function.)
+    // Keep the live percentage across settings saves. Boot starts at zero.
     if (!init)
         boilerCtrl.coolingCtrl = 0;
     boilerConfig.chOffTemp = constrain(boiler[F("chOffTemp")] | 25.0, 0.0, 40.0);

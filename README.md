@@ -198,7 +198,7 @@ The server listens on `http://127.0.0.1:8081/`. It is useful for UI development 
 
 The device subscribes to control topics under `otthing/<device-id>/<key>/set`; `/topics` lists the supported keys. Home Assistant discovery is provided through MQTT when a broker is configured.
 
-The web API also publishes changes to the corresponding MQTT `/set` topics. Most settings are retained and can be replayed after reconnecting. Turbo commands and bypass changes are published without retention.
+The web API also publishes changes to the corresponding MQTT `/set` topics. Most settings are retained and can be replayed after reconnecting. Turbo commands, bypass changes and cooling percentages are published without retention.
 
 The bypass switch accepts only live `ON` and `OFF` commands. It ignores broker replays. Save the desired startup bypass setting in the web interface. Missing or invalid OpenTherm modes and malformed bypass settings start in bypass with room-unit power off.
 
@@ -263,7 +263,9 @@ BLW ignores retained `coolingMode` replays and leaves the Default profile's
 `boiler.coolOn` setting unchanged.
 
 In Master and Master+Slave modes this sets the OpenTherm cooling enable bit
-(ID 0). It leaves the separate cooling control percentage (ID 7) unchanged.
+(ID 0). The separate cooling percentage (ID 7) starts at zero at boot.
+Only live whole percentages from 0 to 100 are accepted. Off sends zero and
+keeps the selected percentage in memory for the next On.
 In Repeater mode the thermostat still supplies the cooling request. Bypass
 operation is unchanged.
 

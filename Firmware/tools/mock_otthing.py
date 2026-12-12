@@ -604,6 +604,7 @@ def set_cooling_mode(enabled: bool) -> None:
     active = status["slave"]["status"].get("cooling", False)
     cooling["action"] = ("cooling" if active else "idle") if enabled else "off"
     status["master"]["status"]["data"]["cooling_enable"] = enabled
+    status["master"]["cooling_ctrl"]["data"] = cooling.get("setpoint", 0) if enabled else 0
 
 
 def build_profile_status() -> dict:
@@ -815,7 +816,7 @@ def get_set(
     chMode2: str | None = None,
     dhwSetTemp: float | None = None,
     dhwMode: str | None = None,
-    coolingCtrl: float | None = None,
+    coolingCtrl: str | None = None,
     coolingMode: bool | None = None,
 ) -> JSONResponse:
     denied = require_auth(request)
@@ -921,11 +922,14 @@ def get_set(
         state["status"]["master"]["status"]["data"]["dhw_enable"] = dhw_enabled
 
     if coolingCtrl is not None:
-        ctrl = max(0.0, min(100.0, coolingCtrl))
+        import re
+        if not re.fullmatch(r"[0-9]+(?:\.0+)?", coolingCtrl) or float(coolingCtrl) > 100:
+            return PlainTextResponse("invalid coolingCtrl", status_code=503)
+        ctrl = int(float(coolingCtrl))
         if "cooling" not in state["status"] or not isinstance(state["status"]["cooling"], dict):
             state["status"]["cooling"] = {}
         state["status"]["cooling"]["setpoint"] = ctrl
-        state["status"]["master"]["cooling_ctrl"]["data"] = ctrl
+        set_cooling_mode(state["status"]["cooling"].get("ctrlMode", False))
 
     if coolingMode is not None:
         set_cooling_mode(coolingMode)

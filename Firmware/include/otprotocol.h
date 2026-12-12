@@ -74,6 +74,10 @@ struct CoolingMode {
         return true;
     }
 
+    // Keep the selected percentage available for an explicit On, but never
+    // transmit a positive ID 7 request while the enable bit is clear.
+    constexpr uint8_t demand(uint8_t selected) const { return enabled ? selected : 0; }
+
     constexpr uint16_t statusOverlay(uint16_t overlay) const {
         // A legacy statusReq must not force ID 0 bit 10 back on after Off.
         return profile.forceCooling ? overlay & ~(1u << 10) : overlay;
