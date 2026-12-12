@@ -44,7 +44,6 @@ private:
     void OnRxSlave(const unsigned long msg, const OpenThermResponseStatus status);
     void masterPinIrq();
     void slavePinIrq();
-    uint16_t tmpToData(const double tmpf);
     void hwYield();
     unsigned long buildBrandResponse(const OpenThermMessageID id, const String &str, const uint8_t idx);
     bool sendChDiscoveries(const uint8_t ch, const bool en);

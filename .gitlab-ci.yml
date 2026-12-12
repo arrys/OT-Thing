@@ -13,8 +13,6 @@ stages:
   - release
 
 variables:
-  # Firmware/lib/opentherm_library is a git submodule.
-  GIT_SUBMODULE_STRATEGY: recursive
   # Tags are needed for the release job to resolve the tag name.
   GIT_DEPTH: "0"
   # Keep PlatformIO state inside the project dir so it caches predictably

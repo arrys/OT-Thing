@@ -26,7 +26,6 @@ jobs:
         uses: actions/checkout@v5
         with:
           fetch-tags: true
-          submodules: recursive
 
       - name: Check if version tag already exists
         if: github.ref != 'refs/heads/dev' && github.base_ref != 'dev'
@@ -41,6 +40,12 @@ jobs:
           else
             echo "exists=false" >> $GITHUB_OUTPUT
           fi
+
+      - name: Run OpenTherm regression tests
+        if: steps.tagcheck.outputs.exists != 'true'
+        run: |
+          g++ -std=c++20 -Wall -Wextra -Werror -IFirmware/lib/opentherm_library/src -IFirmware/include tests/opentherm.cpp -o "$RUNNER_TEMP/opentherm-tests"
+          "$RUNNER_TEMP/opentherm-tests"
 
       - name: Set up Python
         if: steps.tagcheck.outputs.exists != 'true'

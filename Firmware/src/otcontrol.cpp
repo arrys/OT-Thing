@@ -15,14 +15,6 @@ using enum OpenThermMessageID;
 
 OTControl otcontrol;
 
-constexpr uint16_t floatToOT(double f) {
-    return (((int) f) << 8) | (int) ((f - (int) f) * 256);
-}
-
-constexpr uint16_t nib(uint8_t hb, uint8_t lb) {
-    return (hb << 8) | lb;
-}
-
 // Clamp a value decoded off the OpenTherm bus to a plausible range.
 // getFloat() can return up to +/-255 for any 16 bit payload, so an unclamped
 // write from a room unit (or any master in repeater mode) would otherwise feed
@@ -196,15 +188,6 @@ void OTControl::slavePinIrq() {
     slave.hal.handleInterrupt();
 }
 
-uint16_t OTControl::tmpToData(const double tmpf) {
-    if (tmpf > 100)
-        return 100<<8;
-    if (tmpf < -100)
-        return - (int) (100<<8);
-
-    return (int16_t) (tmpf * 256);
-}
-
 void OTControl::setOTMode(const OTMode mode) {
     otMode = mode;
 
@@ -331,7 +314,7 @@ void OTControl::loop() {
         }
 
         if (setOTVersion) {
-            setOTVersion.send(0x0402);
+            setOTVersion.send(OpenTherm::fixed88(4.2));
             return;
         }
 
@@ -413,8 +396,7 @@ void OTControl::loop() {
                     boilerConfig.otc,
                     chcontrol[1].getChOn() || boilerConfig.ch2AlwaysOn,
                     boilerCtrl.summerMode,
-                    boilerCtrl.dhwBlocking);
-                req |= statusReqOvl;
+                    boilerCtrl.dhwBlocking, statusReqOvl);
                 // Only consume the poll slot if the frame was actually accepted,
                 // otherwise a dropped request costs a full 800ms cycle.
                 if (sendRequest('T', req))
@@ -568,12 +550,12 @@ void OTControl::OnRxMaster(const unsigned long msg, const OpenThermResponseStatu
         case Toutside: {
             double ost;
             if ( !outsideTemp.isOtSource() && outsideTemp.get(ost) && (mt != OpenThermMessageType::WRITE_ACK) )
-                newMsg = OpenTherm::buildResponse(OpenThermMessageType::READ_ACK, id, tmpToData(ost));
+                newMsg = OpenTherm::buildResponse(OpenThermMessageType::READ_ACK, id, OpenTherm::fixed88(ost));
             break;
         }
         case TdhwSet: {
             // roomunit tried to read/write dhw set temp. Catch it in order to force writing DHW setpoint by roomunit.
-            newMsg = OpenTherm::buildResponse(mt, id, tmpToData(dhwControl.getSetpointRU()));
+            newMsg = OpenTherm::buildResponse(mt, id, OpenTherm::fixed88(dhwControl.getSetpointRU()));
             break;
         }
         default:
@@ -660,13 +642,13 @@ void OTControl::OnRxSlave(const unsigned long msg, const OpenThermResponseStatus
             case Toutside: {
                 double t;
                 if (outsideTemp.get(t))
-                    resp = OpenTherm::buildResponse(OpenThermMessageType::READ_ACK, id, tmpToData(t));
+                    resp = OpenTherm::buildResponse(OpenThermMessageType::READ_ACK, id, OpenTherm::fixed88(t));
                 break;
             }
 
             case TdhwSet: {
                 double tmp = dhwControl.getSetpointRU();
-                resp = OpenTherm::buildResponse(OpenThermMessageType::READ_ACK, id, tmpToData(tmp));
+                resp = OpenTherm::buildResponse(OpenThermMessageType::READ_ACK, id, OpenTherm::fixed88(tmp));
                 break;
             }
 
@@ -736,7 +718,7 @@ void OTControl::OnRxSlave(const unsigned long msg, const OpenThermResponseStatus
             case Tret: {
                 double t;
                 if (returnTemp[0].get(t))
-                    resp = OpenTherm::buildResponse(OpenThermMessageType::READ_ACK, id, tmpToData(t));
+                    resp = OpenTherm::buildResponse(OpenThermMessageType::READ_ACK, id, OpenTherm::fixed88(t));
                 break;
             }
 

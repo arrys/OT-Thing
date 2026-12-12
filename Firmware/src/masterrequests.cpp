@@ -17,15 +17,7 @@ void OTWriteRequest::send(const uint16_t data) {
 }
 
 void OTWriteRequest::sendFloat(const double f) {
-    int16_t td;
-    if (f > 100)
-        td = 100 << 8;
-    else if (f < -100)
-        td = - (int) (100 << 8);
-    else
-        td = (int) (f * 256);
-
-    send(td);
+    send(OpenTherm::fixed88(constrain(f, -100.0, 100.0)));
 }
 
 void OTWriteRequest::force() {

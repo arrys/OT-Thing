@@ -106,7 +106,7 @@ OTValue *slaveValues[NUM_SLAVE_VALUES] = { // replydata collected (read) from a 
     new OTValueTempBounds(      TdhwSetUBTdhwSetLB,                             PSTR("DHW")),
     new OTValueTempBounds(      MaxTSetUBMaxTSetLB,                             PSTR("CH")),
     new OTValueFloatTemp(       TrOverride,                                     PSTR("room setpoint override")),
-    new OTValueUFloat(          RelModLevel,                5,                  PSTR("rel. modulation")),
+    new OTValueIFloat(          RelModLevel,                5,                  PSTR("rel. modulation")),
     new OTValueIFloat(          CHPressure,                 30,                 PSTR("CH pressure")),
     new OTValueIFloat(          DHWFlowRate,                10,                 PSTR("flow rate")),
     new OTValueFloatTemp(       Tboiler,                                        PSTR("flow temp.")),
@@ -158,7 +158,7 @@ OTValue *slaveValues[NUM_SLAVE_VALUES] = { // replydata collected (read) from a 
 OTValue *masterValues[NUM_MASTER_VALUES] = { // requestdata sent (written) from OTthing (mode master)
     new OTValueIFloat(          TSet,                   -1),
     new OTValueIFloat(          TsetCH2,                -1),
-    new OTValueUFloat(          Tr,                     -1),
+    new OTValueIFloat(          Tr,                     -1),
     new OTValueIFloat(          TrCH2,                  -1),
     new OTValueIFloat(          TrSet,                  -1),
     new OTValueIFloat(          TrSetCH2,               -1),
@@ -281,9 +281,8 @@ bool OTValue::process() {
     if ((lastTransfer > 0) && ((millis() - lastTransfer) / 1000 < interval))
         return false;
 
-    // The slave configuration reply is diagnostic data, so send an empty read payload.
-    const uint16_t data = id == SConfigSMemberIDcode ? 0 : value;
-    const unsigned long request = OpenTherm::buildRequest(OpenThermMessageType::READ_DATA, id, data);
+    // Ordinary reads have no payload. Indexed reads and status exchanges build their own.
+    const auto request = OpenTherm::buildRequest(OpenThermMessageType::READ_DATA, id);
     if (!otcontrol.sendRequest('T', request))
         return false;
     lastTransfer = millis();
@@ -649,28 +648,12 @@ OTValueIFloat::OTValueIFloat(const OpenThermMessageID id, const int interval, PG
 }
 
 void OTValueIFloat::getValue(JsonVariant var) const {
-    double d = round(static_cast<int16_t>(value) * 10 / 256.0) / 10.0;
-    var.set<double>(d);
+    var.set<double>(getValue());
 }
 
 double OTValueIFloat::getValue() const {
-    return round(static_cast<int16_t>(value) * 10 / 256.0) / 10.0;
+    return round10(OpenTherm::getFloat(value));
 }
-
-
-OTValueUFloat::OTValueUFloat(const OpenThermMessageID id, const int interval, PGM_P haName):
-        OTValue(id, interval, haName) {
-}
-
-void OTValueUFloat::getValue(JsonVariant var) const {
-    double d = round(static_cast<uint16_t>(value) * 10 / 256.0) / 10.0;
-    var.set<double>(d);
-}
-
-double OTValueUFloat::getValue() const {
-    return round(static_cast<uint16_t>(value) * 10 / 256.0) / 10.0;
-}
-
 
 OTValueFloatTemp::OTValueFloatTemp(const OpenThermMessageID id, PGM_P haName):
         OTValueIFloat(id, 10, haName) {
@@ -1034,6 +1017,10 @@ bool OTValueProductVersion::sendDiscovery() {
 }
 
 void OTValueProductVersion::getValue(JsonVariant var) const {
+    if (id == OpenThermVersionMaster || id == OpenThermVersionSlave) {
+        var.set(String(OpenTherm::getFloat(value), 1));
+        return;
+    }
     String v = String(value >> 8);
     v += '.';
     v += String(value & 0xFF);

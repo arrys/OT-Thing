@@ -211,15 +211,6 @@ public:
 };
 
 
-class OTValueUFloat: public OTValue {
-private:
-    void getValue(JsonVariant var) const override;
-public:
-    OTValueUFloat(const OpenThermMessageID id, const int interval, PGM_P haName=nullptr);
-    double getValue() const;
-};
-
-
 class OTValueFloatTemp: public OTValueIFloat {
 private:
     bool sendDiscovery() override;
